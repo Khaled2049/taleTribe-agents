@@ -43,6 +43,8 @@ MAX_TOOL_NAME_CHARS = 64
 MAX_SUMMARY_CHARS = 500
 # Generous for every provider's key format; bounded so a body cannot grow on it.
 MAX_API_KEY_CHARS = 512
+MAX_MODEL_ID_CHARS = 120
+MODEL_ID_PATTERN = r"^(gemini|anthropic|openai)/[A-Za-z0-9][A-Za-z0-9._:-]*$"
 MAX_URL_CHARS = 2048
 MAX_EDIT_OPERATIONS = 20
 # Entity proposals. Tighter than story-data's own ceilings (200 / 20 000): a
@@ -499,6 +501,11 @@ class RunRequest(StrictModel):
     # "room" convenes several specialists on purpose and shows each view. Only
     # this field turns it on; a model cannot enter room mode by itself.
     mode: Optional[Literal["room"]] = None
+    # The writer's chosen model, "provider/model"; absent means the platform
+    # default. Only the shape is checked here: creditProxy decides what is allowed.
+    model: Optional[str] = Field(
+        default=None, max_length=MAX_MODEL_ID_CHARS, pattern=MODEL_ID_PATTERN
+    )
 
 
 class ProviderConfig(StrictModel):

@@ -23,6 +23,7 @@ from agents.storyAgent.llm_provider import (
     BillingCommitError,
     InsufficientCreditsError,
     InvalidRequestError,
+    ModelNotAvailableError,
     LLMProviderError,
     LLMTimeoutError,
     ProviderAuthError,
@@ -476,6 +477,8 @@ def _provider_error_code(error: BaseException) -> ErrorCode:
         return ErrorCode.QUOTA_EXCEEDED
     if isinstance(error, RateLimitedError):
         return ErrorCode.RATE_LIMITED
+    if isinstance(error, ModelNotAvailableError):
+        return ErrorCode.MODEL_NOT_AVAILABLE
     if isinstance(
         error, (ProviderAuthError, ProviderNotFoundError, InvalidRequestError)
     ):
@@ -495,6 +498,7 @@ def _stream_error_code(raw: str) -> ErrorCode:
         "platform_inference_disabled": ErrorCode.QUOTA_EXCEEDED,
         "provider_unsupported": ErrorCode.PROVIDER_ERROR,
         "provider_error": ErrorCode.PROVIDER_ERROR,
+        "model_not_available": ErrorCode.MODEL_NOT_AVAILABLE,
     }
     return mapping.get(raw, ErrorCode.PROVIDER_UNAVAILABLE)
 

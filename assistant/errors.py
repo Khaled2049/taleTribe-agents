@@ -17,6 +17,7 @@ class ErrorCode(str, Enum):
     RATE_LIMITED = "rate_limited"
     PROVIDER_UNAVAILABLE = "provider_unavailable"
     PROVIDER_ERROR = "provider_error"
+    MODEL_NOT_AVAILABLE = "model_not_available"
     RUN_CANCELLED = "run_cancelled"
     STALE_PROPOSAL = "stale_proposal"
     INTERNAL_ERROR = "internal_error"
@@ -35,6 +36,9 @@ _MESSAGES: dict[ErrorCode, str] = {
         "The AI service is unreachable right now. Try again shortly."
     ),
     ErrorCode.PROVIDER_ERROR: "The AI service could not complete this request.",
+    ErrorCode.MODEL_NOT_AVAILABLE: (
+        "The selected model isn't available right now. Choose another model."
+    ),
     ErrorCode.RUN_CANCELLED: "Stopped.",
     ErrorCode.STALE_PROPOSAL: (
         "The document changed since this suggestion was made. Ask again for an "
