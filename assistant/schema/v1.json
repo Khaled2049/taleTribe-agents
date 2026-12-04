@@ -147,8 +147,8 @@
           "apply_story_changes"
         ],
         "gate": "always",
-        "title": "Suggest changes to your cast, places and plot",
-        "summary": "Draft a new character, place, plot line or plot event, or changes to one you have. You review each change and nothing is saved until you accept it.",
+        "title": "Suggest changes to your cast, places, plot and memory",
+        "summary": "Draft a new character, place, plot line or plot event, or changes to one you have, and remember facts and rules in your story memory. You review each change and nothing is saved until you accept it.",
         "example": "Add an abandoned hospital as a location.",
         "limits": "Up to 5 changes at a time. I cannot delete anything."
       },
@@ -740,7 +740,9 @@
                 "plot.create",
                 "plot.update",
                 "event.create",
-                "event.update"
+                "event.update",
+                "memory.create",
+                "memory.update"
               ],
               "title": "Operation",
               "type": "string"
@@ -757,7 +759,7 @@
                 }
               ],
               "default": null,
-              "description": "Required for an update: the entity's exact name, or its id. Omit for a create.",
+              "description": "Required for an update: the entity's exact name, or its id; for memory, the entry's id or exact text. Omit for a create.",
               "title": "Entityid"
             },
             "plotLineId": {
@@ -1115,6 +1117,41 @@
               "default": null,
               "description": "The chapter the event is planned for: its exact title, its number in reading order, or its id. \"unassigned\" removes it from its chapter.",
               "title": "Chapter"
+            },
+            "text": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "A story memory entry: one short fact or rule.",
+              "title": "Text"
+            },
+            "section": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "rules",
+                    "world",
+                    "timeline",
+                    "style",
+                    "notes"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The story memory section; a new entry defaults to notes.",
+              "title": "Section"
             }
           },
           "title": "StoryChangeFields",
@@ -1920,7 +1957,9 @@
                 "plot.create",
                 "plot.update",
                 "event.create",
-                "event.update"
+                "event.update",
+                "memory.create",
+                "memory.update"
               ],
               "title": "Operation",
               "type": "string"
@@ -1937,7 +1976,7 @@
                 }
               ],
               "default": null,
-              "description": "Required for an update: the entity's exact name, or its id. Omit for a create.",
+              "description": "Required for an update: the entity's exact name, or its id; for memory, the entry's id or exact text. Omit for a create.",
               "title": "Entityid"
             },
             "plotLineId": {
@@ -2295,6 +2334,41 @@
               "default": null,
               "description": "The chapter the event is planned for: its exact title, its number in reading order, or its id. \"unassigned\" removes it from its chapter.",
               "title": "Chapter"
+            },
+            "text": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "A story memory entry: one short fact or rule.",
+              "title": "Text"
+            },
+            "section": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "rules",
+                    "world",
+                    "timeline",
+                    "style",
+                    "notes"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The story memory section; a new entry defaults to notes.",
+              "title": "Section"
             }
           },
           "title": "StoryChangeFields",
@@ -3747,7 +3821,9 @@
                   "plot.create",
                   "plot.update",
                   "event.create",
-                  "event.update"
+                  "event.update",
+                  "memory.create",
+                  "memory.update"
                 ],
                 "title": "Operation",
                 "type": "string"
@@ -3764,7 +3840,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Required for an update: the entity's exact name, or its id. Omit for a create.",
+                "description": "Required for an update: the entity's exact name, or its id; for memory, the entry's id or exact text. Omit for a create.",
                 "title": "Entityid"
               },
               "plotLineId": {
@@ -4122,6 +4198,41 @@
                 "default": null,
                 "description": "The chapter the event is planned for: its exact title, its number in reading order, or its id. \"unassigned\" removes it from its chapter.",
                 "title": "Chapter"
+              },
+              "text": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "A story memory entry: one short fact or rule.",
+                "title": "Text"
+              },
+              "section": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "rules",
+                      "world",
+                      "timeline",
+                      "style",
+                      "notes"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The story memory section; a new entry defaults to notes.",
+                "title": "Section"
               }
             },
             "title": "StoryChangeFields",

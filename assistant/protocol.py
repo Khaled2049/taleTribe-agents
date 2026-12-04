@@ -57,6 +57,10 @@ MAX_ENTITY_PROSE_CHARS = 4_000
 MAX_EVENT_CHARACTERS = 20
 # What ``chapter`` says to take an event out of every chapter.
 UNASSIGNED_CHAPTER = "unassigned"
+# KEEP IN SYNC with story-data's storyMemoryEntryChars and its sections.
+MAX_MEMORY_ENTRY_CHARS = 500
+MEMORY_SECTIONS = ("rules", "world", "timeline", "style", "notes")
+MemorySection = Literal["rules", "world", "timeline", "style", "notes"]
 
 
 class StrictModel(BaseModel):
@@ -215,6 +219,8 @@ StoryChangeOperation = Literal[
     "plot.update",
     "event.create",
     "event.update",
+    "memory.create",
+    "memory.update",
 ]
 
 # What a proposal may set, per entity kind. Deliberately narrower than
@@ -258,6 +264,7 @@ STORY_CHANGE_FIELDS: dict[str, frozenset[str]] = {
             "chapter",
         }
     ),
+    "memory": frozenset({"text", "section"}),
 }
 
 
@@ -317,6 +324,16 @@ class StoryChangeFields(StrictModel):
             'in reading order, or its id. "unassigned" removes it from its chapter.'
         ),
     )
+    text: Optional[str] = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_MEMORY_ENTRY_CHARS,
+        description="A story memory entry: one short fact or rule.",
+    )
+    section: Optional[MemorySection] = Field(
+        default=None,
+        description="The story memory section; a new entry defaults to notes.",
+    )
 
     def set_names(self) -> frozenset[str]:
         return frozenset(
@@ -333,8 +350,8 @@ class StoryChangeDraft(StrictModel):
         min_length=1,
         max_length=MAX_ID_CHARS,
         description=(
-            "Required for an update: the entity's exact name, or its id. "
-            "Omit for a create."
+            "Required for an update: the entity's exact name, or its id; for "
+            "memory, the entry's id or exact text. Omit for a create."
         ),
     )
     plot_line_id: Optional[str] = Field(
@@ -370,7 +387,10 @@ class StoryChangeDraft(StrictModel):
         if self.is_create:
             if self.entity_id is not None:
                 raise ValueError("a create cannot name an existing entity")
-            if self.fields.name is None:
+            if self.kind == "memory":
+                if self.fields.text is None:
+                    raise ValueError("a memory entry requires text")
+            elif self.fields.name is None:
                 raise ValueError("a create requires a name")
         elif self.entity_id is None:
             raise ValueError("an update requires entityId")

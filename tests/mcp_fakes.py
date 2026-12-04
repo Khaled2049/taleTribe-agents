@@ -318,6 +318,7 @@ class FakeStoryData:
         self.thread_messages: dict[str, list[dict]] = {}
         self.profiles: dict[str, dict] = {}
         self.voice_profiles: dict[str, dict] = {}
+        self.memories: dict[str, list[dict]] = {}
         # Every path requested, so a test can assert on content=false.
         self.requests: list[tuple[str, dict]] = []
         self.writes: list[tuple[str, dict]] = []
@@ -439,6 +440,21 @@ class FakeStoryData:
     async def get_story(self, uid: str, story_id: str) -> dict:
         self.requests.append((f"/v1/stories/{story_id}", {}))
         return self._visible_story(uid, story_id)
+
+    def seed_memory(self, story_id: str, *entries: dict) -> None:
+        self.memories[story_id] = [
+            {"origin": "writer", "revision": 1, **entry} for entry in entries
+        ]
+
+    async def get_story_memory(self, uid: str, story_id: str) -> dict:
+        self.requests.append((f"/v1/stories/{story_id}/memory", {}))
+        self._owned_story(uid, story_id)
+        entries = self.memories.get(story_id, [])
+        return {
+            "storyId": story_id,
+            "entries": copy.deepcopy(entries),
+            "revision": 1 if entries else 0,
+        }
 
     async def get_voice_profile(self, uid: str, story_id: str) -> dict:
         from mcp_server import story_data

@@ -133,7 +133,8 @@ class ProposeEditorEditDraft(StrictModel):
 
 
 class ProposeStoryChangesDraft(StrictModel):
-    """Propose creating or updating characters, places, plot lines or plot events.
+    """Propose creating or updating characters, places, plot lines, plot events or
+    story memory entries.
 
     Nothing is saved until the writer approves. Include only the fields that
     change and keep each one concise. Use ids exactly as a read tool returned

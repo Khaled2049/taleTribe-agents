@@ -209,6 +209,9 @@ class StoryDataClient:
     async def get_voice_profile(self, uid: str, story_id: str) -> dict:
         return await self._get(f"/v1/stories/{story_id}/voice-profile", uid)
 
+    async def get_story_memory(self, uid: str, story_id: str) -> dict:
+        return await self._get(f"/v1/stories/{story_id}/memory", uid)
+
     async def update_story_voice_note(
         self, uid: str, story_id: str, revision: int, operation: dict
     ) -> dict:

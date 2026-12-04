@@ -19,6 +19,7 @@ from typing import Any, Optional
 
 from assistant.executors import _encode, _fit
 from assistant.prose_voice import load_voice_context
+from assistant.story_memory import load_story_memory, render_story_memory
 from assistant.specialists.base import Specialist
 from assistant.tools import FocusRef, ToolContext
 from mcp_server import data, story_data
@@ -318,6 +319,7 @@ def _fit_context(context: dict[str, Any], cap: int, character_editor: bool) -> d
         "priorFindings",
         "focusNotFound",
         "storyVoice",
+        "storyMemory",
     }
     if character_editor:
         keys.add("characters")
@@ -364,6 +366,12 @@ async def build_context(
     story = _Story(ctx)
     # The ownership gate: every later read is scoped to a story the caller owns.
     context: dict[str, Any] = {"story": await _story_header(ctx)}
+    # The writer's standing facts and rules, so a critique can cite them.
+    memory = render_story_memory(
+        await load_story_memory(ctx.user_id, ctx.story_id), with_ids=False
+    )
+    if memory:
+        context["storyMemory"] = memory
 
     focused: dict[str, list[dict[str, Any]]] = {}
     for ref in focus:
