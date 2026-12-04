@@ -175,6 +175,23 @@ HELP_CATALOG: tuple[Capability, ...] = (
         limits="Up to 5 changes at a time. I cannot delete anything.",
     ),
     Capability(
+        id="plan_scene",
+        tools=assistant_tools("plan_scene"),
+        gate="always",
+        title="Plan a scene before it is written",
+        summary=(
+            "In plan mode I outline a scene first: the chapter, whose point of "
+            "view, how long, and its beats. You can edit the plan, and once you "
+            "approve it I draft the scene beat by beat."
+        ),
+        example="/plan Write the scene where Mara finds the letter.",
+        limits=(
+            "Up to 6 beats and 2,400 words. Turn plan mode on with the plan "
+            "chip or /plan. The draft appears in chat; nothing is added to "
+            "your chapter."
+        ),
+    ),
+    Capability(
         id="consult_specialist",
         tools=assistant_tools("consult_specialist"),
         gate="always",

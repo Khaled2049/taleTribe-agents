@@ -21,7 +21,8 @@
   ],
   "approvalRequiredTools": [
     "apply_editor_edit",
-    "apply_story_changes"
+    "apply_story_changes",
+    "draft_scene_plan"
   ],
   "limits": {
     "contentChars": 100000,
@@ -42,7 +43,13 @@
     "entityNameChars": 200,
     "entityShortChars": 100,
     "entityProseChars": 4000,
-    "eventCharacters": 20
+    "eventCharacters": 20,
+    "planBeats": 6,
+    "planBeatChars": 400,
+    "planTitleChars": 120,
+    "planNotesChars": 600,
+    "planMinWords": 150,
+    "planMaxWords": 2400
   },
   "capabilities": {
     "preamble": "I read this story and answer questions about it. Here is what I can do.",
@@ -151,6 +158,19 @@
         "summary": "Draft a new character, place, plot line or plot event, or changes to one you have, and remember facts and rules in your story memory. You review each change and nothing is saved until you accept it.",
         "example": "Add an abandoned hospital as a location.",
         "limits": "Up to 5 changes at a time. I cannot delete anything."
+      },
+      {
+        "id": "plan_scene",
+        "tools": [
+          "propose_scene_plan",
+          "draft_scene_plan",
+          "draft_plan_beat"
+        ],
+        "gate": "always",
+        "title": "Plan a scene before it is written",
+        "summary": "In plan mode I outline a scene first: the chapter, whose point of view, how long, and its beats. You can edit the plan, and once you approve it I draft the scene beat by beat.",
+        "example": "/plan Write the scene where Mara finds the letter.",
+        "limits": "Up to 6 beats and 2,400 words. Turn plan mode on with the plan chip or /plan. The draft appears in chat; nothing is added to your chapter."
       },
       {
         "id": "consult_specialist",
@@ -558,6 +578,106 @@
           "title": "InsertOperation",
           "type": "object"
         },
+        "PlanBeat": {
+          "additionalProperties": false,
+          "properties": {
+            "summary": {
+              "description": "What happens in this beat, in one or two sentences.",
+              "maxLength": 400,
+              "minLength": 1,
+              "title": "Summary",
+              "type": "string"
+            }
+          },
+          "required": [
+            "summary"
+          ],
+          "title": "PlanBeat",
+          "type": "object"
+        },
+        "PlanContinuation": {
+          "additionalProperties": false,
+          "description": "The writer's decision on a scene plan.\n\n``proposal`` is the plan as proposed, for linkage; ``plan`` is the version\nto draft, which the writer may have edited. Only the chapter is fixed.",
+          "properties": {
+            "kind": {
+              "const": "plan_approval",
+              "title": "Kind",
+              "type": "string"
+            },
+            "previousRunId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Previousrunid",
+              "type": "string"
+            },
+            "approvalId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Approvalid",
+              "type": "string"
+            },
+            "toolCallId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Toolcallid",
+              "type": "string"
+            },
+            "proposalId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Proposalid",
+              "type": "string"
+            },
+            "decision": {
+              "enum": [
+                "approved",
+                "rejected",
+                "revision_requested"
+              ],
+              "title": "Decision",
+              "type": "string"
+            },
+            "proposal": {
+              "$ref": "#/$defs/ScenePlan"
+            },
+            "plan": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ScenePlan"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "feedback": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Feedback"
+            }
+          },
+          "required": [
+            "kind",
+            "previousRunId",
+            "approvalId",
+            "toolCallId",
+            "proposalId",
+            "decision",
+            "proposal"
+          ],
+          "title": "PlanContinuation",
+          "type": "object"
+        },
         "ProposeEditorEditArgs": {
           "additionalProperties": false,
           "properties": {
@@ -697,6 +817,80 @@
             "originalText"
           ],
           "title": "ReplaceOperation",
+          "type": "object"
+        },
+        "ScenePlan": {
+          "additionalProperties": false,
+          "description": "A plan bound by the server: ``chapter`` as written, and what it resolved to.",
+          "properties": {
+            "title": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            },
+            "pointOfView": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Whose point of view, and person/tense if it matters.",
+              "title": "Pointofview"
+            },
+            "targetWords": {
+              "maximum": 2400,
+              "minimum": 150,
+              "title": "Targetwords",
+              "type": "integer"
+            },
+            "beats": {
+              "items": {
+                "$ref": "#/$defs/PlanBeat"
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "title": "Beats",
+              "type": "array"
+            },
+            "notes": {
+              "anyOf": [
+                {
+                  "maxLength": 600,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Notes"
+            },
+            "chapter": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Chapter",
+              "type": "string"
+            },
+            "boundChapter": {
+              "$ref": "#/$defs/BoundReference"
+            }
+          },
+          "required": [
+            "title",
+            "targetWords",
+            "beats",
+            "chapter",
+            "boundChapter"
+          ],
+          "title": "ScenePlan",
           "type": "object"
         },
         "Selection": {
@@ -1306,6 +1500,9 @@
                 },
                 {
                   "$ref": "#/$defs/EntityContinuation"
+                },
+                {
+                  "$ref": "#/$defs/PlanContinuation"
                 }
               ]
             },
@@ -1319,7 +1516,10 @@
         "mode": {
           "anyOf": [
             {
-              "const": "room",
+              "enum": [
+                "room",
+                "plan"
+              ],
               "type": "string"
             },
             {
@@ -1734,6 +1934,106 @@
           "title": "InsertOperation",
           "type": "object"
         },
+        "PlanBeat": {
+          "additionalProperties": false,
+          "properties": {
+            "summary": {
+              "description": "What happens in this beat, in one or two sentences.",
+              "maxLength": 400,
+              "minLength": 1,
+              "title": "Summary",
+              "type": "string"
+            }
+          },
+          "required": [
+            "summary"
+          ],
+          "title": "PlanBeat",
+          "type": "object"
+        },
+        "PlanContinuation": {
+          "additionalProperties": false,
+          "description": "The writer's decision on a scene plan.\n\n``proposal`` is the plan as proposed, for linkage; ``plan`` is the version\nto draft, which the writer may have edited. Only the chapter is fixed.",
+          "properties": {
+            "kind": {
+              "const": "plan_approval",
+              "title": "Kind",
+              "type": "string"
+            },
+            "previousRunId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Previousrunid",
+              "type": "string"
+            },
+            "approvalId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Approvalid",
+              "type": "string"
+            },
+            "toolCallId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Toolcallid",
+              "type": "string"
+            },
+            "proposalId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Proposalid",
+              "type": "string"
+            },
+            "decision": {
+              "enum": [
+                "approved",
+                "rejected",
+                "revision_requested"
+              ],
+              "title": "Decision",
+              "type": "string"
+            },
+            "proposal": {
+              "$ref": "#/$defs/ScenePlan"
+            },
+            "plan": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ScenePlan"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "feedback": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Feedback"
+            }
+          },
+          "required": [
+            "kind",
+            "previousRunId",
+            "approvalId",
+            "toolCallId",
+            "proposalId",
+            "decision",
+            "proposal"
+          ],
+          "title": "PlanContinuation",
+          "type": "object"
+        },
         "ProposeEditorEditArgs": {
           "additionalProperties": false,
           "properties": {
@@ -1914,6 +2214,80 @@
             "originalText"
           ],
           "title": "ReplaceOperation",
+          "type": "object"
+        },
+        "ScenePlan": {
+          "additionalProperties": false,
+          "description": "A plan bound by the server: ``chapter`` as written, and what it resolved to.",
+          "properties": {
+            "title": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            },
+            "pointOfView": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Whose point of view, and person/tense if it matters.",
+              "title": "Pointofview"
+            },
+            "targetWords": {
+              "maximum": 2400,
+              "minimum": 150,
+              "title": "Targetwords",
+              "type": "integer"
+            },
+            "beats": {
+              "items": {
+                "$ref": "#/$defs/PlanBeat"
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "title": "Beats",
+              "type": "array"
+            },
+            "notes": {
+              "anyOf": [
+                {
+                  "maxLength": 600,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Notes"
+            },
+            "chapter": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Chapter",
+              "type": "string"
+            },
+            "boundChapter": {
+              "$ref": "#/$defs/BoundReference"
+            }
+          },
+          "required": [
+            "title",
+            "targetWords",
+            "beats",
+            "chapter",
+            "boundChapter"
+          ],
+          "title": "ScenePlan",
           "type": "object"
         },
         "Selection": {
@@ -2523,6 +2897,9 @@
                 },
                 {
                   "$ref": "#/$defs/EntityContinuation"
+                },
+                {
+                  "$ref": "#/$defs/PlanContinuation"
                 }
               ]
             },
@@ -2536,7 +2913,10 @@
         "mode": {
           "anyOf": [
             {
-              "const": "room",
+              "enum": [
+                "room",
+                "plan"
+              ],
               "type": "string"
             },
             {
@@ -3584,6 +3964,46 @@
         "title": "ConsultSpecialistArgs",
         "type": "object"
       },
+      "draft_plan_beat": {
+        "additionalProperties": false,
+        "description": "Progress on an approved plan: one beat being drafted.",
+        "properties": {
+          "index": {
+            "exclusiveMaximum": 6,
+            "minimum": 0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "summary": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "summary"
+        ],
+        "title": "DraftPlanBeatArgs",
+        "type": "object"
+      },
+      "draft_scene_plan": {
+        "additionalProperties": false,
+        "properties": {
+          "proposalId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Proposalid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposalId"
+        ],
+        "title": "DraftScenePlanArgs",
+        "type": "object"
+      },
       "get_story_entity": {
         "additionalProperties": false,
         "properties": {
@@ -3773,6 +4193,130 @@
           "operations"
         ],
         "title": "ProposeEditorEditArgs",
+        "type": "object"
+      },
+      "propose_scene_plan": {
+        "$defs": {
+          "BoundReference": {
+            "additionalProperties": false,
+            "description": "A name the model wrote, resolved by the server: the row and its label.\n\n``id`` is null only for a chapter reference that means \"unassigned\".",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Id"
+              },
+              "label": {
+                "maxLength": 500,
+                "minLength": 1,
+                "title": "Label",
+                "type": "string"
+              }
+            },
+            "required": [
+              "label"
+            ],
+            "title": "BoundReference",
+            "type": "object"
+          },
+          "PlanBeat": {
+            "additionalProperties": false,
+            "properties": {
+              "summary": {
+                "description": "What happens in this beat, in one or two sentences.",
+                "maxLength": 400,
+                "minLength": 1,
+                "title": "Summary",
+                "type": "string"
+              }
+            },
+            "required": [
+              "summary"
+            ],
+            "title": "PlanBeat",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "A plan bound by the server: ``chapter`` as written, and what it resolved to.",
+        "properties": {
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "pointOfView": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whose point of view, and person/tense if it matters.",
+            "title": "Pointofview"
+          },
+          "targetWords": {
+            "maximum": 2400,
+            "minimum": 150,
+            "title": "Targetwords",
+            "type": "integer"
+          },
+          "beats": {
+            "items": {
+              "$ref": "#/$defs/PlanBeat"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Beats",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Notes"
+          },
+          "chapter": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Chapter",
+            "type": "string"
+          },
+          "boundChapter": {
+            "$ref": "#/$defs/BoundReference"
+          }
+        },
+        "required": [
+          "title",
+          "targetWords",
+          "beats",
+          "chapter",
+          "boundChapter"
+        ],
+        "title": "ScenePlan",
         "type": "object"
       },
       "propose_story_changes": {

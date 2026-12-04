@@ -465,6 +465,85 @@ class EntityContinuation(StrictModel):
     )
 
 
+# A plan outlines one scene; each beat is one drafter call, so the caps bound
+# the cost and time of drafting it.
+MAX_PLAN_BEATS = 6
+MAX_PLAN_BEAT_CHARS = 400
+MAX_PLAN_TITLE_CHARS = 120
+MAX_PLAN_NOTES_CHARS = 600
+MIN_PLAN_WORDS = 150
+MAX_PLAN_WORDS = 2_400
+
+
+class PlanBeat(StrictModel):
+    summary: str = Field(
+        min_length=1,
+        max_length=MAX_PLAN_BEAT_CHARS,
+        description="What happens in this beat, in one or two sentences.",
+    )
+
+
+class ScenePlanFields(StrictModel):
+    """What a plan says about the scene, shared by the draft and the bound plan."""
+
+    title: str = Field(min_length=1, max_length=MAX_PLAN_TITLE_CHARS)
+    point_of_view: Optional[str] = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_ENTITY_SHORT_CHARS,
+        description="Whose point of view, and person/tense if it matters.",
+    )
+    target_words: int = Field(ge=MIN_PLAN_WORDS, le=MAX_PLAN_WORDS)
+    beats: list[PlanBeat] = Field(min_length=1, max_length=MAX_PLAN_BEATS)
+    notes: Optional[str] = Field(
+        default=None, min_length=1, max_length=MAX_PLAN_NOTES_CHARS
+    )
+
+
+class ScenePlan(ScenePlanFields):
+    """A plan bound by the server: ``chapter`` as written, and what it resolved to."""
+
+    chapter: str = Field(min_length=1, max_length=MAX_ENTITY_NAME_CHARS)
+    bound_chapter: BoundReference
+
+    @model_validator(mode="after")
+    def _check_chapter(self) -> "ScenePlan":
+        if self.bound_chapter.id is None:
+            raise ValueError("a plan needs a chapter to draft into")
+        return self
+
+
+class PlanContinuation(StrictModel):
+    """The writer's decision on a scene plan.
+
+    ``proposal`` is the plan as proposed, for linkage; ``plan`` is the version
+    to draft, which the writer may have edited. Only the chapter is fixed."""
+
+    kind: Literal["plan_approval"]
+    previous_run_id: str = Field(min_length=1, max_length=MAX_ID_CHARS)
+    approval_id: str = Field(min_length=1, max_length=MAX_ID_CHARS)
+    tool_call_id: str = Field(min_length=1, max_length=MAX_ID_CHARS)
+    proposal_id: str = Field(min_length=1, max_length=MAX_ID_CHARS)
+    decision: Literal["approved", "rejected", "revision_requested"]
+    proposal: ScenePlan
+    plan: Optional[ScenePlan] = None
+    feedback: Optional[str] = Field(
+        default=None, min_length=1, max_length=MAX_SUMMARY_CHARS
+    )
+
+    @model_validator(mode="after")
+    def _check_decision(self) -> "PlanContinuation":
+        if (self.decision == "approved") != (self.plan is not None):
+            raise ValueError("an approved plan carries the plan to draft, only then")
+        if self.plan is not None and self.plan.bound_chapter != (
+            self.proposal.bound_chapter
+        ):
+            raise ValueError("an edited plan keeps its chapter")
+        if (self.decision == "revision_requested") != (self.feedback is not None):
+            raise ValueError("feedback goes with a revision request, only then")
+        return self
+
+
 def _continuation_kind(value: Any) -> str:
     # Editor continuations predate the tag and may omit it.
     if isinstance(value, dict):
@@ -476,6 +555,7 @@ Continuation = Annotated[
     Union[
         Annotated[EditorContinuation, Tag("editor_approval")],
         Annotated[EntityContinuation, Tag("entity_approval")],
+        Annotated[PlanContinuation, Tag("plan_approval")],
     ],
     Discriminator(_continuation_kind),
 ]
@@ -520,7 +600,9 @@ class RunRequest(StrictModel):
     continuation: Optional[Continuation] = None
     # "room" convenes several specialists on purpose and shows each view. Only
     # this field turns it on; a model cannot enter room mode by itself.
-    mode: Optional[Literal["room"]] = None
+    # "plan" outlines a scene for approval instead of writing it. Like room
+    # mode, only this field turns it on.
+    mode: Optional[Literal["room", "plan"]] = None
     # The writer's chosen model, "provider/model"; absent means the platform
     # default. Only the shape is checked here: creditProxy decides what is allowed.
     model: Optional[str] = Field(
