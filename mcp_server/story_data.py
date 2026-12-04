@@ -268,6 +268,22 @@ class StoryDataClient:
             **params,
         )
 
+    async def set_assistant_summary(
+        self,
+        uid: str,
+        story_id: str,
+        thread_id: str,
+        *,
+        summary: str,
+        through_sequence: int,
+    ) -> dict:
+        return await self._request(
+            "PUT",
+            f"/v1/stories/{story_id}/assistant-threads/{thread_id}/summary",
+            uid,
+            json={"summary": summary, "throughSequence": through_sequence},
+        )
+
     async def get_my_profile(self, uid: str) -> dict:
         return await self._get("/v1/profiles/me", uid)
 

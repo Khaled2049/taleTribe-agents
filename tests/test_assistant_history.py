@@ -18,12 +18,13 @@ def threaded():
 
 
 async def fetch(limits=None, thread_id="thread-1", uid="uid-1"):
-    return await prior_turns(
+    history = await prior_turns(
         uid=uid,
         story_id="story-1",
         thread_id=thread_id,
         limits=limits or HistoryLimits(),
     )
+    return history.turns
 
 
 async def test_trailing_user_message_is_dropped(threaded):
@@ -97,3 +98,35 @@ async def test_a_broken_story_data_does_not_fail_the_run(threaded):
     story_data.configure(Broken())
 
     assert await fetch() == []
+
+
+async def test_a_summary_replaces_what_it_covers(threaded):
+    for index in range(3):
+        threaded.seed_message("thread-1", "user", f"question {index}")
+        threaded.seed_message("thread-1", "assistant", f"answer {index}")
+    threaded.threads["thread-1"].update(
+        summary="Mina wants the lamp.", summaryThrough=4
+    )
+
+    history = await prior_turns(
+        uid="uid-1", story_id="story-1", thread_id="thread-1", limits=HistoryLimits()
+    )
+
+    assert history.summary == "Mina wants the lamp."
+    assert [turn["parts"][0]["text"] for turn in history.turns] == [
+        "question 2",
+        "answer 2",
+    ]
+
+
+async def test_compact_exchanges_are_not_replayed(threaded):
+    threaded.seed_message("thread-1", "user", "Who is Mina?")
+    threaded.seed_message("thread-1", "assistant", "The keeper.")
+    threaded.seed_message("thread-1", "user", "/compact")
+    threaded.seed_message("thread-1", "assistant", "**Conversation summary** ...")
+    threaded.seed_message("thread-1", "user", "And Tam?")
+    threaded.seed_message("thread-1", "assistant", "The ferryman.")
+
+    texts = [turn["parts"][0]["text"] for turn in await fetch()]
+
+    assert texts == ["Who is Mina?", "The keeper.", "And Tam?", "The ferryman."]

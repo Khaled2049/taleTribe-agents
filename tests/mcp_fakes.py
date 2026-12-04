@@ -532,6 +532,23 @@ class FakeStoryData:
             raise story_data.NotFound(thread_id)
         return copy.deepcopy(thread)
 
+    async def set_assistant_summary(
+        self,
+        uid: str,
+        story_id: str,
+        thread_id: str,
+        *,
+        summary: str,
+        through_sequence: int,
+    ) -> dict:
+        self.requests.append(
+            (f"/v1/stories/{story_id}/assistant-threads/{thread_id}/summary", {})
+        )
+        self._owned_story(uid, story_id)
+        thread = self.threads[thread_id]
+        thread["summary"], thread["summaryThrough"] = summary, through_sequence
+        return copy.deepcopy(thread)
+
     async def list_assistant_messages(
         self,
         uid: str,

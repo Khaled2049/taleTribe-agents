@@ -602,7 +602,7 @@ class RunRequest(StrictModel):
     # this field turns it on; a model cannot enter room mode by itself.
     # "plan" outlines a scene for approval instead of writing it. Like room
     # mode, only this field turns it on.
-    mode: Optional[Literal["room", "plan"]] = None
+    mode: Optional[Literal["room", "plan", "compact"]] = None
     # The thread's permission mode. Only "read_only" changes the run: "auto"
     # is applied by the browser, which still receives every approval.
     edit_mode: Optional[Literal["ask", "auto", "read_only"]] = None
