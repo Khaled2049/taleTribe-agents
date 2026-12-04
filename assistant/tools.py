@@ -329,12 +329,14 @@ def available_tools(
     entity_proposals_enabled: bool = True,
     specialists_enabled: bool = True,
     plan_enabled: bool = False,
+    voice_enabled: bool = True,
 ) -> dict[str, type[BaseModel]]:
     """The allowlist for one run. Server-owned; a model cannot widen it."""
     tools = dict(READ_TOOLS)
     if plan_enabled:
         tools.update(MODEL_PLAN_TOOLS)
-    tools.update(VOICE_TOOLS)
+    if voice_enabled:
+        tools.update(VOICE_TOOLS)
     if edits_enabled:
         tools.update(MODEL_EDIT_TOOLS)
     if entity_proposals_enabled:

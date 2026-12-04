@@ -1529,6 +1529,23 @@
           "default": null,
           "title": "Mode"
         },
+        "editMode": {
+          "anyOf": [
+            {
+              "enum": [
+                "ask",
+                "auto",
+                "read_only"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Editmode"
+        },
         "model": {
           "anyOf": [
             {
@@ -2925,6 +2942,23 @@
           ],
           "default": null,
           "title": "Mode"
+        },
+        "editMode": {
+          "anyOf": [
+            {
+              "enum": [
+                "ask",
+                "auto",
+                "read_only"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Editmode"
         },
         "model": {
           "anyOf": [

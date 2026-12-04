@@ -603,6 +603,9 @@ class RunRequest(StrictModel):
     # "plan" outlines a scene for approval instead of writing it. Like room
     # mode, only this field turns it on.
     mode: Optional[Literal["room", "plan"]] = None
+    # The thread's permission mode. Only "read_only" changes the run: "auto"
+    # is applied by the browser, which still receives every approval.
+    edit_mode: Optional[Literal["ask", "auto", "read_only"]] = None
     # The writer's chosen model, "provider/model"; absent means the platform
     # default. Only the shape is checked here: creditProxy decides what is allowed.
     model: Optional[str] = Field(

@@ -213,6 +213,13 @@ anything new in notes. If the writer asks a question rather than for something
 to be written, answer it instead. The plan is drafted only if the writer
 approves it, so never say the scene is written."""
 
+READ_ONLY_RULES = """
+The writer has read-only mode on: you cannot change the story, the chapter,
+story memory or the voice profile, and you have no tools to propose changes.
+Answer, critique and suggest in words. If they ask you to make a change, say
+what you would change and that they can switch the mode under the message box
+to let you propose it."""
+
 PLAN_DRAFT_REASON = (
     "Plan mode is on: propose a plan with propose_scene_plan instead. The "
     "writer approves it before anything is drafted."
@@ -345,6 +352,7 @@ def _model_tools(
     entity_proposals_enabled: bool = False,
     specialists_enabled: bool = False,
     plan_enabled: bool = False,
+    voice_enabled: bool = True,
 ) -> list[dict[str, Any]]:
     tools = available_tools(
         edits_enabled=edits_enabled,
@@ -352,6 +360,7 @@ def _model_tools(
         entity_proposals_enabled=entity_proposals_enabled,
         specialists_enabled=specialists_enabled,
         plan_enabled=plan_enabled,
+        voice_enabled=voice_enabled,
     )
     result = []
     for name, schema in tools.items():
@@ -372,6 +381,7 @@ async def _system_prompt(
     max_consults: int = 0,
     room: bool = False,
     plan: bool = False,
+    read_only: bool = False,
     chapter_id: Optional[str] = None,
     memory: str = "",
 ) -> str:
@@ -387,7 +397,7 @@ async def _system_prompt(
         + (ENTITY_RULES if entity_proposals_enabled else "")
         + (MEMORY_PROPOSAL_RULES if entity_proposals_enabled else "")
         + (MEMORY_RULES if memory else "")
-        + VOICE_RULES
+        + ("" if read_only else VOICE_RULES)
         + (
             SPECIALIST_RULES.format(roster=roster(), max_consults=max_consults)
             if max_consults > 0
@@ -395,6 +405,7 @@ async def _system_prompt(
         )
         + (ROOM_RULES if room else "")
         + (PLAN_RULES if plan else "")
+        + (READ_ONLY_RULES if read_only else "")
     )
     if memory:
         rules += (
@@ -742,14 +753,25 @@ async def run_assistant(
         ),
     )
     consulting = budget.max_consults > 0
+    # Read only comes from the thread's mode: no proposal of any kind, and no
+    # voice note, which saves without a card.
+    read_only = request.edit_mode == "read_only"
+    # The room advises. Withholding the proposal tools is what stops a small
+    # model answering "how could I..." by drafting a change unasked.
+    offer_edits = editor_can_propose and not room and not plan and not read_only
+    offer_entities = (
+        entity_proposals_enabled and not room and not plan and not read_only
+    )
     model_tools = _model_tools(
-        # The room advises. Withholding the proposal tools is what stops a
-        # small model answering "how could I..." by drafting a change unasked.
-        edits_enabled=editor_can_propose and not room and not plan,
-        entity_proposals_enabled=entity_proposals_enabled and not room and not plan,
+        edits_enabled=offer_edits,
+        entity_proposals_enabled=offer_entities,
         specialists_enabled=consulting,
         plan_enabled=plan,
+        voice_enabled=not read_only,
     )
+    # A call is refused unless its tool was offered on this run, whatever the
+    # flags further down would allow.
+    offered = {tool["name"] for tool in model_tools}
     runtime = ToolRuntime(
         ctx=ToolContext(user_id=request.user_id, story_id=request.story_id),
         postgres=postgres,
@@ -839,11 +861,12 @@ async def run_assistant(
             prompt = await _system_prompt(
                 postgres,
                 request.story_id,
-                edits_enabled=editor_can_propose,
-                entity_proposals_enabled=entity_proposals_enabled,
+                edits_enabled=offer_edits,
+                entity_proposals_enabled=offer_entities,
                 max_consults=budget.max_consults,
                 room=room,
                 plan=plan,
+                read_only=read_only,
                 chapter_id=(
                     request.editor_context.chapter_id
                     if request.editor_context
@@ -851,7 +874,7 @@ async def run_assistant(
                 ),
                 memory=render_story_memory(
                     await load_story_memory(request.user_id, request.story_id),
-                    with_ids=entity_proposals_enabled,
+                    with_ids=offer_entities,
                 ),
             )
             user_text = "\n".join(part.text for part in request.message.parts)
@@ -1232,6 +1255,8 @@ async def run_assistant(
                     bound_plan: Optional[ScenePlan] = None
                     delivered_draft: Optional[ConsultOutcome] = None
                     try:
+                        if call.name not in offered:
+                            raise UnknownToolError(call.name)
                         raw_arguments = json.loads(call.arguments_text)
                         if not isinstance(raw_arguments, dict):
                             raise ValueError("tool arguments must be an object")
