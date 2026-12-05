@@ -276,12 +276,19 @@ class StoryDataClient:
         *,
         summary: str,
         through_sequence: int,
+        history_generation: int,
     ) -> dict:
+        """`history_generation` is the thread's as read with the messages
+        summarised; story-data refuses the summary if a truncation moved it."""
         return await self._request(
             "PUT",
             f"/v1/stories/{story_id}/assistant-threads/{thread_id}/summary",
             uid,
-            json={"summary": summary, "throughSequence": through_sequence},
+            json={
+                "summary": summary,
+                "throughSequence": through_sequence,
+                "historyGeneration": history_generation,
+            },
         )
 
     async def get_my_profile(self, uid: str) -> dict:

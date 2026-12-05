@@ -2,6 +2,7 @@
 
 import pytest
 
+from assistant.compact import MAX_COMPACT_INPUT_CHARS
 from assistant.events import validate_event_sequence
 from tests.test_assistant_run import owned_story  # noqa: F401
 from tests.test_assistant_run import (
@@ -79,3 +80,61 @@ async def test_later_runs_carry_the_summary_not_the_covered_turns(threaded):
         "The ferryman.",
         "How many chapters?",
     ]
+
+
+def saved(threaded):
+    return threaded.threads[THREAD].get("summaryThrough")
+
+
+async def test_the_cursor_stops_at_the_last_message_sent(threaded):
+    # Two more exchanges, each alone near the budget: only the oldest whole
+    # exchanges that fit go in, and the cursor moves over those alone.
+    long = "x" * (MAX_COMPACT_INPUT_CHARS // 2)
+    for text in ("Tell me everything.", long, "And again.", long):
+        role = "assistant" if text == long else "user"
+        threaded.seed_message(THREAD, role, text)
+    provider = FakeProvider(SUMMARY_ROUND)
+
+    await collect(provider, body=compact_body())
+
+    transcript = provider.requests[0]["messages"][1]["parts"][0]["text"]
+    assert "Writer: Who is Mina?" in transcript
+    assert "Writer: Tell me everything." in transcript
+    assert "Writer: And again." not in transcript
+    assert saved(threaded) == 6
+
+
+async def test_an_unanswered_or_running_turn_is_left_for_later(threaded):
+    threaded.seed_message(THREAD, "user", "And Tam?")
+    await collect(FakeProvider(SUMMARY_ROUND), body=compact_body())
+    assert saved(threaded) == 4
+
+    threaded.threads[THREAD].pop("summary")
+    threaded.threads[THREAD].pop("summaryThrough")
+    threaded.seed_message(THREAD, "assistant", "The ferry", status="incomplete")
+    await collect(FakeProvider(SUMMARY_ROUND), body=compact_body())
+    assert saved(threaded) == 4
+
+
+async def test_a_full_page_keeps_its_last_exchange_for_the_next_page(
+    threaded, monkeypatch
+):
+    monkeypatch.setattr("assistant.compact.MAX_COMPACT_MESSAGES", 4)
+    await collect(FakeProvider(SUMMARY_ROUND), body=compact_body())
+    # u1 a1 u2 a2 fill the page; a2's turn may continue past it.
+    assert saved(threaded) == 2
+
+
+async def test_a_truncation_during_the_call_refuses_the_summary(threaded):
+    class Truncating(FakeProvider):
+        async def chat_stream(self, *args, **kwargs):
+            # Another tab truncates while the model is writing.
+            threaded.threads[THREAD]["historyGeneration"] += 1
+            async for event in super().chat_stream(*args, **kwargs):
+                yield event
+
+    events = await collect(Truncating(SUMMARY_ROUND), body=compact_body())
+
+    assert "summary" not in threaded.threads[THREAD]
+    done = [e for e in events if e.type == "text.done"][-1]
+    assert "couldn’t be saved" in done.part.text

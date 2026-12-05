@@ -408,7 +408,12 @@ class FakeStoryData:
         return record
 
     def seed_thread(self, thread_id: str, story_id: str) -> dict:
-        record = {"id": thread_id, "storyId": story_id, "messageCount": 0}
+        record = {
+            "id": thread_id,
+            "storyId": story_id,
+            "messageCount": 0,
+            "historyGeneration": 0,
+        }
         self.threads[thread_id] = record
         self.thread_messages.setdefault(thread_id, [])
         return record
@@ -540,12 +545,17 @@ class FakeStoryData:
         *,
         summary: str,
         through_sequence: int,
+        history_generation: int,
     ) -> dict:
+        from mcp_server import story_data
+
         self.requests.append(
             (f"/v1/stories/{story_id}/assistant-threads/{thread_id}/summary", {})
         )
         self._owned_story(uid, story_id)
         thread = self.threads[thread_id]
+        if thread["historyGeneration"] != history_generation:
+            raise story_data.Conflict(thread_id)
         thread["summary"], thread["summaryThrough"] = summary, through_sequence
         return copy.deepcopy(thread)
 
