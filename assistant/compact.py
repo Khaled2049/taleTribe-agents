@@ -164,6 +164,7 @@ async def compact_thread(
     )
     yield events.emit(TextDelta, text=lead)
     summary = ""
+    finished = False
     try:
         async for raw in provider.chat_stream(
             [
@@ -180,13 +181,25 @@ async def compact_thread(
                 yield events.emit(TextDelta, text=raw["text"])
             elif kind == "usage":
                 yield events.emit(Usage, **usage_fields(raw))
-            elif kind in ("error", "done"):
+            elif kind == "done":
+                # Cut short at the token limit is not a whole summary either.
+                finished = (raw.get("finish_reason") or "stop") == "stop"
+                break
+            elif kind == "error":
                 break
     except LLMProviderError:
-        summary = ""
+        finished = False
     summary = summary.strip()[:MAX_SUMMARY_CHARS]
     note = ""
-    if not summary:
+    if not finished:
+        # Text before a failure is part of a summary. Saving it would move the
+        # cursor past messages it never covered.
+        note = (
+            "\n\n(The summary was cut off, so nothing changed.)"
+            if summary
+            else "I couldn’t write a summary, so nothing changed."
+        )
+    elif not summary:
         note = "I couldn’t write a summary, so nothing changed."
     else:
         try:

@@ -125,6 +125,32 @@ async def test_a_full_page_keeps_its_last_exchange_for_the_next_page(
     assert saved(threaded) == 2
 
 
+async def test_text_then_an_error_saves_nothing(threaded):
+    provider = FakeProvider(
+        [
+            {"type": "text_delta", "text": "- Mina wants"},
+            {"type": "error", "error": {"code": "provider_unavailable"}},
+        ]
+    )
+    events = await collect(provider, body=compact_body())
+
+    validate_event_sequence(events)
+    assert "summary" not in threaded.threads[THREAD]
+    done = [e for e in events if e.type == "text.done"][-1]
+    assert "nothing changed" in done.part.text
+
+
+async def test_a_summary_cut_off_at_the_token_limit_saves_nothing(threaded):
+    provider = FakeProvider(
+        [
+            {"type": "text_delta", "text": "- Mina wants"},
+            {"type": "done", "finish_reason": "length"},
+        ]
+    )
+    await collect(provider, body=compact_body())
+    assert "summary" not in threaded.threads[THREAD]
+
+
 async def test_a_truncation_during_the_call_refuses_the_summary(threaded):
     class Truncating(FakeProvider):
         async def chat_stream(self, *args, **kwargs):
