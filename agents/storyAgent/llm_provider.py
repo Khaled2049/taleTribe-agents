@@ -24,6 +24,9 @@ _byok_config: ContextVar[Optional[Dict[str, str]]] = ContextVar(
     "byok_config", default=None
 )
 _firebase_token: ContextVar[Optional[str]] = ContextVar("firebase_token", default=None)
+# The writer's chosen model for an assistant run, "provider/model". Empty means
+# the platform default. creditProxy decides whether it is allowed.
+_selected_model: ContextVar[str] = ContextVar("selected_model", default="")
 
 # The product feature an LLM call serves; creditProxy records it on every ledger
 # event for usage reporting and folds unknown names into "other". KEEP IN SYNC
@@ -104,6 +107,10 @@ class InvalidRequestError(LLMProviderError):
     or credits issue. Retrying with the same payload will never succeed."""
 
 
+class ModelNotAvailableError(InvalidRequestError):
+    """creditProxy refused the selected model (unknown, unpriced or unkeyed)."""
+
+
 class BillingCommitError(LLMProviderError):
     """The LLM call succeeded but committing the reservation afterward
     failed — content was generated (and paid for at the provider) but never
@@ -136,6 +143,8 @@ def _classify_http_error(
             return ProviderNotFoundError(provider, model)
         return BackendUnavailableError(f"creditProxy error 404: {body}")
     if status == 400:
+        if "model_not_available" in body_lower:
+            return ModelNotAvailableError(body)
         return InvalidRequestError(body)
     if status == 409:
         return BillingCommitError(body)
@@ -286,6 +295,14 @@ class CreditProxyProvider(LLMProvider):
             payload["feature"] = feature
             if feature in TASK_ROUTES_V1:
                 payload["route_alias"] = TASK_ROUTES_V1[feature]
+        selected = _selected_model.get()
+        if selected:
+            # BYOK spends the writer's own key, so the choice becomes byok_model
+            # (the run was refused up front if the providers differ).
+            if payload["byok_api_key"]:
+                payload["byok_model"] = selected.split("/", 1)[1]
+            else:
+                payload["model"] = selected
         headers = await self._auth_headers(_firebase_token.get())
         try:
             async with self._client.stream(

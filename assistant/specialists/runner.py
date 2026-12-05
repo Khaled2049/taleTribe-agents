@@ -464,3 +464,117 @@ def wants_review(arguments_text: str) -> bool:
     except ValueError:
         return False
     return isinstance(raw, dict) and raw.get("review") is True
+
+
+async def draft_beat_stream(
+    *,
+    brief: str,
+    chapter_id: str,
+    beat_index: int,
+    run_id: str,
+    provider: Any,
+    ctx: ToolContext,
+    timeout_seconds: float,
+) -> AsyncIterator[Union[str, ConsultOutcome]]:
+    """Draft one beat of an approved plan: its prose as it arrives, then one outcome.
+
+    The plan's brief is the writer's approved outline rather than a director's
+    one-line ask, so it is passed straight in instead of through the
+    model-facing ``ConsultSpecialistArgs`` cap. Context and prompt are the
+    drafter's own, anchored on the plan's chapter.
+    """
+    from assistant.tools import FocusRef
+
+    specialist = SPECIALISTS["drafter"]
+    arguments: dict[str, Any] = {"index": beat_index}
+    usage: list[dict[str, Any]] = []
+    draft = ""
+    try:
+        async with asyncio.timeout(timeout_seconds):
+            try:
+                context = await build_context(
+                    specialist,
+                    [FocusRef(kind="chapter", ref=chapter_id)],
+                    ctx,
+                    brief=brief,
+                )
+            except ConsultRejected:
+                yield ConsultOutcome(arguments, error=ErrorCode.STALE_PROPOSAL)
+                return
+            finish_reason: Optional[str] = None
+            async for event in provider.chat_stream(
+                _messages(specialist, brief, context),
+                [],
+                max_output_tokens=specialist.max_output_tokens,
+                idempotency_key=f"{run_id}:plan-beat:{beat_index}",
+                required_tool=None,
+                feature="assistant_drafting",
+            ):
+                kind = event.get("type")
+                if kind == "text_delta" and isinstance(event.get("text"), str):
+                    if event["text"]:
+                        draft += event["text"]
+                        yield event["text"]
+                elif kind == "usage":
+                    usage.append(event)
+                elif kind == "error":
+                    code = str((event.get("error") or {}).get("code") or "")
+                    yield ConsultOutcome(
+                        arguments,
+                        usage=tuple(usage),
+                        stream_error=code,
+                        draft_text=draft,
+                    )
+                    return
+                elif kind == "tool_call_delta":
+                    # The drafter has no tools; a call means the output is not prose.
+                    yield ConsultOutcome(
+                        arguments,
+                        usage=tuple(usage),
+                        error=ErrorCode.PROVIDER_ERROR,
+                        draft_text=draft,
+                    )
+                    return
+                elif kind == "done":
+                    finish_reason = str(event.get("finish_reason") or "stop")
+                    break
+            if finish_reason is None or not draft.strip():
+                yield ConsultOutcome(
+                    arguments,
+                    usage=tuple(usage),
+                    error=ErrorCode.PROVIDER_UNAVAILABLE,
+                    draft_text=draft,
+                )
+                return
+            yield ConsultOutcome(
+                arguments,
+                payload={"index": beat_index, "words": len(draft.split())},
+                usage=tuple(usage),
+                draft_text=draft,
+                finish_reason=finish_reason,
+            )
+    except TimeoutError:
+        yield ConsultOutcome(
+            arguments,
+            usage=tuple(usage),
+            error=ErrorCode.PROVIDER_UNAVAILABLE,
+            draft_text=draft,
+        )
+    except LLMProviderError as exc:
+        yield ConsultOutcome(
+            arguments, usage=tuple(usage), exception=exc, draft_text=draft
+        )
+    except data.StoryNotFoundError:
+        yield ConsultOutcome(arguments, error=ErrorCode.STORY_ACCESS_DENIED)
+    except Exception as exc:
+        logger.warning(
+            "assistant_plan_beat_failed run_id=%s error_type=%s",
+            run_id,
+            type(exc).__name__,
+        )
+        yield ConsultOutcome(
+            arguments,
+            usage=tuple(usage),
+            error=ErrorCode.INTERNAL_ERROR,
+            draft_text=draft,
+        )

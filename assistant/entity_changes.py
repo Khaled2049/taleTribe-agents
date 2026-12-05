@@ -58,6 +58,16 @@ class _StoryReader:
         self._rosters: dict[str, list[dict[str, Any]]] = {}
         self._plots: dict[str, Optional[dict[str, Any]]] = {}
         self._chapters: Optional[list[dict[str, Any]]] = None
+        self._memory: Optional[list[dict[str, Any]]] = None
+
+    async def memory(self) -> list[dict[str, Any]]:
+        if self._memory is None:
+            doc = await self._client.get_story_memory(
+                self._ctx.user_id, self._ctx.story_id
+            )
+            entries = doc.get("entries") if isinstance(doc, dict) else None
+            self._memory = [e for e in entries or [] if isinstance(e, dict)]
+        return self._memory
 
     async def chapters(self) -> list[dict[str, Any]]:
         if self._chapters is None:
@@ -187,6 +197,47 @@ async def _bind_chapter(ref: str, reader: _StoryReader) -> BoundReference:
     return BoundReference(id=chapter_id, label=labels[chapter_id])
 
 
+def _memory_label(entry_text: str) -> str:
+    text = " ".join(entry_text.split())
+    return text if len(text) <= 120 else text[:119] + "…"
+
+
+async def _bind_memory(change: StoryChangeDraft, reader: _StoryReader) -> StoryChange:
+    """A memory entry by id or exact text, bound to that entry's own revision."""
+    entries = await reader.memory()
+    wanted = (change.fields.text or "").strip().casefold()
+    if change.is_create:
+        if any(str(e.get("text") or "").strip().casefold() == wanted for e in entries):
+            raise ProposalRejected(
+                "Story memory already holds that entry. Propose an update instead."
+            )
+        return StoryChange(
+            operation=change.operation,
+            fields=change.fields,
+            label=_memory_label(change.fields.text or ""),
+        )
+    assert change.entity_id is not None  # enforced by the schema
+    ref = change.entity_id.strip()
+    matches = [e for e in entries if str(e.get("id")) == ref] or [
+        e
+        for e in entries
+        if str(e.get("text") or "").strip().casefold() == ref.casefold()
+    ]
+    if len(matches) != 1:
+        raise ProposalRejected(
+            f"No single story memory entry is {ref!r}. Name it by the id shown "
+            "in <story_memory>."
+        )
+    entry = matches[0]
+    return StoryChange(
+        operation=change.operation,
+        entity_id=str(entry.get("id")),
+        fields=change.fields,
+        base_revision=_revision(entry),
+        label=_memory_label(str(entry.get("text") or "")),
+    )
+
+
 async def _bind_change(change: StoryChangeDraft, reader: _StoryReader) -> StoryChange:
     """Resolve one change's targets.
 
@@ -194,6 +245,8 @@ async def _bind_change(change: StoryChangeDraft, reader: _StoryReader) -> StoryC
     names and from search hits whose id is the *event's*, so insisting on the
     right kind of id sent it in circles; the server knows which row was meant.
     """
+    if change.kind == "memory":
+        return await _bind_memory(change, reader)
     base_revision: Optional[int] = None
     label = _label(change.fields.name)
     entity_id = change.entity_id
@@ -300,8 +353,13 @@ async def bind_story_changes(
     targets: set[tuple[str, str]] = set()
     for bound in changes:
         if bound.is_create:
-            create_key = (bound.kind, bound.plot_line_id or "", bound.label.casefold())
+            name = bound.fields.text if bound.kind == "memory" else bound.label
+            create_key = (bound.kind, bound.plot_line_id or "", (name or "").casefold())
             if create_key in created:
+                if bound.kind == "memory":
+                    raise ProposalRejected(
+                        "The proposal adds the same memory entry twice."
+                    )
                 scope = " in the same plot line" if bound.kind == "event" else ""
                 raise ProposalRejected(
                     f"The proposal creates two {bound.kind}s with the same name{scope}."
@@ -343,11 +401,16 @@ def validate_entity_continuation(
 
 
 def _noun(change: StoryChange) -> str:
+    if change.kind == "memory":
+        return f"story memory entry “{change.label}”"
     kind = "plot line" if change.kind == "plot" else change.kind
     return f"{kind} {change.label}"
 
 
 def describe_change(change: StoryChange) -> str:
+    if change.kind == "memory":
+        verb = "remembered" if change.is_create else "updated"
+        return f"{verb} {_noun(change)}"
     verb = "created" if change.is_create else "updated"
     return f"{verb} {_noun(change)}"
 

@@ -27,12 +27,17 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 from assistant.protocol import (
+    MAX_ENTITY_NAME_CHARS,
     MAX_ID_CHARS,
+    MAX_PLAN_BEAT_CHARS,
+    MAX_PLAN_BEATS,
     MAX_SELECTION_CHARS,
     MAX_STORY_CHANGES,
     MAX_SUMMARY_CHARS,
     ProposeEditorEditArgs,
     ProposeStoryChangesArgs,
+    ScenePlan,
+    ScenePlanFields,
     StoryChangeDraft,
     StrictModel,
 )
@@ -133,7 +138,8 @@ class ProposeEditorEditDraft(StrictModel):
 
 
 class ProposeStoryChangesDraft(StrictModel):
-    """Propose creating or updating characters, places, plot lines or plot events.
+    """Propose creating or updating characters, places, plot lines, plot events or
+    story memory entries.
 
     Nothing is saved until the writer approves. Include only the fields that
     change and keep each one concise. Use ids exactly as a read tool returned
@@ -145,6 +151,33 @@ class ProposeStoryChangesDraft(StrictModel):
         default=None, min_length=1, max_length=MAX_SUMMARY_CHARS
     )
     changes: list[StoryChangeDraft] = Field(min_length=1, max_length=MAX_STORY_CHANGES)
+
+
+class ProposeScenePlanDraft(ScenePlanFields):
+    """Propose an outline for one scene: where it goes, whose view, how long,
+    and its beats in order. Nothing is written until the writer approves the
+    plan; approving it drafts the scene beat by beat. Call this tool alone.
+    """
+
+    chapter: str = Field(
+        min_length=1,
+        max_length=MAX_ENTITY_NAME_CHARS,
+        description=(
+            "The chapter the scene belongs in: its exact title, its number in "
+            "reading order, or its id."
+        ),
+    )
+
+
+class DraftScenePlanArgs(StrictModel):
+    proposal_id: str = Field(min_length=1, max_length=MAX_ID_CHARS)
+
+
+class DraftPlanBeatArgs(StrictModel):
+    """Progress on an approved plan: one beat being drafted."""
+
+    index: int = Field(ge=0, lt=MAX_PLAN_BEATS)
+    summary: str = Field(min_length=1, max_length=MAX_PLAN_BEAT_CHARS)
 
 
 class ApplyStoryChangesArgs(StrictModel):
@@ -240,6 +273,18 @@ MODEL_ENTITY_TOOLS: dict[str, type[BaseModel]] = {
     "propose_story_changes": ProposeStoryChangesDraft,
 }
 
+# The model proposes a plan; the approval and the per-beat progress parts are
+# synthesized by the server, never offered to the model.
+PLAN_TOOLS: dict[str, type[BaseModel]] = {
+    "propose_scene_plan": ScenePlan,
+    "draft_scene_plan": DraftScenePlanArgs,
+    "draft_plan_beat": DraftPlanBeatArgs,
+}
+
+MODEL_PLAN_TOOLS: dict[str, type[BaseModel]] = {
+    "propose_scene_plan": ProposeScenePlanDraft,
+}
+
 SPECIALIST_TOOLS: dict[str, type[BaseModel]] = {
     "consult_specialist": ConsultSpecialistArgs,
 }
@@ -260,6 +305,7 @@ TOOL_SCHEMAS: dict[str, type[BaseModel]] = {
     **READ_TOOLS,
     **EDIT_TOOLS,
     **ENTITY_TOOLS,
+    **PLAN_TOOLS,
     **SPECIALIST_TOOLS,
     **RESEARCH_TOOLS,
     **VOICE_TOOLS,
@@ -267,7 +313,9 @@ TOOL_SCHEMAS: dict[str, type[BaseModel]] = {
 
 # Tools whose effect requires explicit user approval before it is applied.
 # The propose_* tools are absent on purpose: producing a proposal changes nothing.
-APPROVAL_REQUIRED = frozenset({"apply_editor_edit", "apply_story_changes"})
+APPROVAL_REQUIRED = frozenset(
+    {"apply_editor_edit", "apply_story_changes", "draft_scene_plan"}
+)
 
 
 class UnknownToolError(ValueError):
@@ -280,10 +328,15 @@ def available_tools(
     research_enabled: bool,
     entity_proposals_enabled: bool = True,
     specialists_enabled: bool = True,
+    plan_enabled: bool = False,
+    voice_enabled: bool = True,
 ) -> dict[str, type[BaseModel]]:
     """The allowlist for one run. Server-owned; a model cannot widen it."""
     tools = dict(READ_TOOLS)
-    tools.update(VOICE_TOOLS)
+    if plan_enabled:
+        tools.update(MODEL_PLAN_TOOLS)
+    if voice_enabled:
+        tools.update(VOICE_TOOLS)
     if edits_enabled:
         tools.update(MODEL_EDIT_TOOLS)
     if entity_proposals_enabled:
