@@ -8,6 +8,7 @@ from assistant.events import validate_event_sequence
 from assistant.protocol import AgentRunRequest, PlanContinuation
 from assistant.run import RunLimits, run_assistant
 from assistant.scene_plans import beat_brief
+from tests import test_assistant_specialists as specialists
 from tests.test_assistant_run import BODY, FINAL_ROUND, FakePostgres
 from tests.test_assistant_specialists import (
     DRAFT,
@@ -16,7 +17,6 @@ from tests.test_assistant_specialists import (
     consult_step,
     draft_reply,
 )
-from tests import test_assistant_specialists as specialists
 
 story = specialists.story
 

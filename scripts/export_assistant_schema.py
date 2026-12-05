@@ -36,12 +36,12 @@ from assistant.protocol import (
     MAX_PLAN_NOTES_CHARS,
     MAX_PLAN_TITLE_CHARS,
     MAX_PLAN_WORDS,
-    MIN_PLAN_WORDS,
     MAX_SELECTION_CHARS,
     MAX_STORY_CHANGES,
     MAX_SUMMARY_CHARS,
     MAX_TOOL_NAME_CHARS,
     MAX_URL_CHARS,
+    MIN_PLAN_WORDS,
     AgentRunRequest,
     RunRequest,
 )

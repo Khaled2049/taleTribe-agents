@@ -3,12 +3,12 @@
 import pytest
 
 from assistant.events import validate_event_sequence
+from tests.test_assistant_run import owned_story  # noqa: F401
 from tests.test_assistant_run import (
     BODY,
     FINAL_ROUND,
     FakeProvider,
     collect,
-    owned_story,  # noqa: F401
 )
 
 THREAD = "11111111-1111-4111-8111-111111111111"

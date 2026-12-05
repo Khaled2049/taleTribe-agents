@@ -27,17 +27,17 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 from assistant.protocol import (
+    MAX_ENTITY_NAME_CHARS,
     MAX_ID_CHARS,
+    MAX_PLAN_BEAT_CHARS,
+    MAX_PLAN_BEATS,
     MAX_SELECTION_CHARS,
     MAX_STORY_CHANGES,
-    MAX_ENTITY_NAME_CHARS,
-    MAX_PLAN_BEATS,
-    MAX_PLAN_BEAT_CHARS,
     MAX_SUMMARY_CHARS,
     ProposeEditorEditArgs,
+    ProposeStoryChangesArgs,
     ScenePlan,
     ScenePlanFields,
-    ProposeStoryChangesArgs,
     StoryChangeDraft,
     StrictModel,
 )

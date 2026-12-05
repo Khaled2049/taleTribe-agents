@@ -19,8 +19,8 @@ from typing import Any, Optional
 
 from assistant.executors import _encode, _fit
 from assistant.prose_voice import load_voice_context
-from assistant.story_memory import load_story_memory, render_story_memory
 from assistant.specialists.base import Specialist
+from assistant.story_memory import load_story_memory, render_story_memory
 from assistant.tools import FocusRef, ToolContext
 from mcp_server import data, story_data
 
