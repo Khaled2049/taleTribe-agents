@@ -62,7 +62,7 @@ class StoryAgent:
 
     @property
     def llm_provider(self):
-        """The shared CreditProxyProvider — also used for credit balance/top-up."""
+        """The shared CreditProxyProvider — also used for the credit balance."""
         return self._llm_provider
 
     @property

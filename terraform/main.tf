@@ -94,18 +94,18 @@ resource "google_cloud_run_v2_service" "app" {
   location = var.region
 
   lifecycle {
-    # The MCP server needs public invoker access, which puts /agent/execute,
-    # /credits/balance and /credits/purchase on the open internet behind nothing
-    # but their own OIDC + service-account check — and config.py only arms that
-    # check when ENVIRONMENT=production. Loosening the environment while public
-    # access is on would silently unguard all three, with no failure anywhere.
+    # The MCP server needs public invoker access, which puts /agent/execute and
+    # /credits/balance on the open internet behind nothing but their own OIDC +
+    # service-account check — and config.py only arms that check when
+    # ENVIRONMENT=production. Loosening the environment while public access is
+    # on would silently unguard both, with no failure anywhere.
     # Fail the plan instead of relying on the warning in variables.tf.
     precondition {
       condition     = !var.enable_public_access || local.agent_environment == "production"
       error_message = <<-EOT
         enable_public_access=true requires local.agent_environment="production".
-        Public invoker access exposes /agent/execute, /credits/balance and
-        /credits/purchase to the internet; their only guard is the OIDC caller
+        Public invoker access exposes /agent/execute and /credits/balance to
+        the internet; their only guard is the OIDC caller
         allowlist, which config.py enforces solely when ENVIRONMENT=production.
         Either keep the environment at "production" or set
         enable_public_access=false (which disables the MCP server's OAuth flow,

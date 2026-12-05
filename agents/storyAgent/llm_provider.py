@@ -437,32 +437,6 @@ class CreditProxyProvider(LLMProvider):
                 e.response.status_code, e.response.text, None
             ) from e
 
-    async def purchase_credits(
-        self, user_id: str, credits: int, firebase_token: Optional[str] = None
-    ) -> Dict[str, Any]:
-        """Top up a user's platform credit balance via creditProxy.
-
-        Platform-only, same as get_balance. Amount validation (allowed tiers)
-        happens at the caller (server route) before this is invoked.
-        """
-        headers = await self._auth_headers(firebase_token)
-        try:
-            resp = await self._client.post(
-                f"{self.base_url}/v1/credits/purchase",
-                json={"user_id": user_id, "credits": credits},
-                headers=headers,
-            )
-            resp.raise_for_status()
-            return resp.json()
-        except httpx.TimeoutException as e:
-            raise LLMTimeoutError(str(e)) from e
-        except httpx.RequestError as e:
-            raise BackendUnavailableError(f"creditProxy unreachable: {e}") from e
-        except httpx.HTTPStatusError as e:
-            raise _classify_http_error(
-                e.response.status_code, e.response.text, None
-            ) from e
-
     async def get_provider_catalog(
         self, firebase_token: Optional[str] = None
     ) -> Dict[str, Any]:

@@ -240,7 +240,7 @@ async def test_rate_limited_is_not_retried():
     assert calls == 1
 
 
-# --- credit balance / purchase ------------------------------------------------
+# --- credit balance -----------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -305,40 +305,6 @@ async def test_validate_provider_posts_key_without_logging_or_transforming_it():
         "user123", "anthropic", "secret-key", "claude-sonnet-4-6"
     )
     assert data["valid"] is True
-
-
-@pytest.mark.asyncio
-async def test_purchase_credits_posts_amount_and_returns_new_balance():
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.method == "POST"
-        assert request.url.path == "/v1/credits/purchase"
-        import json as _json
-
-        body = _json.loads(request.content)
-        assert body == {"user_id": "user123", "credits": 10000}
-        return httpx.Response(
-            200,
-            json={
-                "user_id": "user123",
-                "purchased_credits": 10000,
-                "available_credits": 11749,
-            },
-        )
-
-    provider = _provider_with_transport(handler)
-    data = await provider.purchase_credits("user123", 10000)
-    assert data["available_credits"] == 11749
-
-
-@pytest.mark.asyncio
-async def test_purchase_credits_disabled_maps_to_backend_unavailable():
-    # gateway returns 503 when the usage purchase API is disabled
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(503, text="unable to purchase credits (ref req_1)")
-
-    provider = _provider_with_transport(handler)
-    with pytest.raises(BackendUnavailableError):
-        await provider.purchase_credits("user123", 10000)
 
 
 # --- per-tool max_output_tokens ----------------------------------------------
