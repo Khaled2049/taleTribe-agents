@@ -44,6 +44,9 @@ CAPABILITY_TOOLS: dict[str, CapabilityTools] = {
         assistant=("propose_editor_edit", "apply_editor_edit"),
         browser_extension=True,
     ),
+    "plan_scene": CapabilityTools(
+        assistant=("propose_scene_plan", "draft_scene_plan", "draft_plan_beat")
+    ),
     "propose_story_changes": CapabilityTools(
         assistant=("propose_story_changes", "apply_story_changes"),
         browser_extension=True,

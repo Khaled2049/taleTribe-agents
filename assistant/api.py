@@ -13,6 +13,7 @@ from pydantic import Field, ValidationError
 from agents.storyAgent.llm_provider import (
     _byok_config,
     _firebase_token,
+    _selected_model,
     _usage_feature,
 )
 from assistant.errors import ErrorCode, safe_message
@@ -138,6 +139,18 @@ def register_assistant(
         finally:
             await client.close()
 
+        # A BYOK run spends the writer's own key, so a model from another
+        # provider can't run; refuse before any work rather than silently swap.
+        if (
+            body.model
+            and body.provider_config
+            and body.model.split("/", 1)[0] != body.provider_config.provider
+        ):
+            code = ErrorCode.MODEL_NOT_AVAILABLE
+            raise HTTPException(
+                400, detail={"code": code.value, "message": safe_message(code)}
+            )
+
         run_id = uuid.uuid4().hex
         firebase_token = request.headers.get("X-Firebase-Token", "").strip() or None
         limits = RunLimits.from_settings(settings)
@@ -157,6 +170,7 @@ def register_assistant(
                 }
             )
             firebase_context = _firebase_token.set(firebase_token)
+            model_context = _selected_model.set(body.model or "")
             feature_context = _usage_feature.set("assistant")
             try:
                 agent = request.app.state.agent
@@ -172,6 +186,7 @@ def register_assistant(
                 ):
                     yield encode_sse(event)
             finally:
+                _selected_model.reset(model_context)
                 _usage_feature.reset(feature_context)
                 _firebase_token.reset(firebase_context)
                 _byok_config.reset(byok_context)

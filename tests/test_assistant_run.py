@@ -5,7 +5,10 @@ import json
 
 import pytest
 
-from agents.storyAgent.llm_provider import InsufficientCreditsError
+from agents.storyAgent.llm_provider import (
+    InsufficientCreditsError,
+    ModelNotAvailableError,
+)
 from assistant.events import validate_event_sequence
 from assistant.protocol import AgentRunRequest
 from assistant.run import RunLimits, run_assistant
@@ -275,6 +278,18 @@ async def test_platform_credit_refusal_is_a_safe_quota_failure(owned_story):
     assert events[-1].type == "run.failed"
     assert events[-1].code.value == "quota_exceeded"
     assert "sensitive" not in events[-1].message
+
+
+async def test_refused_model_is_a_safe_model_not_available_failure(owned_story):
+    class RefusingProvider:
+        async def chat_stream(self, *_args, **_kwargs):
+            raise ModelNotAvailableError('{"error":"model_not_available"}')
+            if False:
+                yield {}
+
+    events = await collect(RefusingProvider())
+    assert events[-1].type == "run.failed"
+    assert events[-1].code.value == "model_not_available"
 
 
 def editor_body(*, dirty=False):

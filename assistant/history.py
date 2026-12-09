@@ -4,6 +4,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from assistant.protocol import is_compact_command
 from mcp_server import story_data
 
 logger = logging.getLogger(__name__)
@@ -38,8 +39,11 @@ def _text_of(parts: Any) -> str:
     return "\n".join(chunks)
 
 
-def _replayable(messages: list[dict]) -> list[tuple[str, str]]:
+def replayable_turns(messages: list[dict]) -> list[tuple[str, str]]:
+    """Complete user/assistant text turns, without `/compact` exchanges: their
+    reply is the summary, which the prompt already carries."""
     turns: list[tuple[str, str]] = []
+    skip_reply = False
     for message in messages:
         if not isinstance(message, dict):
             continue
@@ -49,6 +53,13 @@ def _replayable(messages: list[dict]) -> list[tuple[str, str]]:
         if message.get("status") != COMPLETE:
             continue
         text = _text_of(message.get("parts"))
+        if role == "user":
+            skip_reply = is_compact_command(text)
+            if skip_reply:
+                continue
+        elif skip_reply:
+            skip_reply = False
+            continue
         if text:
             turns.append((role, text))
     while turns and turns[-1][0] == "user":
@@ -74,22 +85,34 @@ def _within_budget(
     return kept
 
 
+@dataclass(frozen=True)
+class PriorHistory:
+    turns: list[dict[str, Any]]
+    # What /compact folded the older messages into, or None.
+    summary: Optional[str] = None
+
+
 async def prior_turns(
     *,
     uid: str,
     story_id: str,
     thread_id: Optional[str],
     limits: HistoryLimits,
-) -> list[dict[str, Any]]:
+) -> PriorHistory:
     if not thread_id or limits.max_messages <= 0:
-        return []
+        return PriorHistory([])
     try:
         client = story_data.client()
         thread = await client.get_assistant_thread(uid, story_id, thread_id)
         count = thread.get("messageCount")
+        summary = thread.get("summary")
+        summary = summary if isinstance(summary, str) and summary.strip() else None
+        through = thread.get("summaryThrough")
+        through = through if summary and isinstance(through, int) else 0
         if not isinstance(count, int) or count <= 0:
-            return []
-        cursor = max(0, count - limits.max_messages)
+            return PriorHistory([], summary)
+        # Sequences are contiguous from 1 (story-data keeps them so on truncate).
+        cursor = max(through, count - limits.max_messages)
         page = await client.list_assistant_messages(
             uid,
             story_id,
@@ -99,16 +122,19 @@ async def prior_turns(
         )
     except story_data.NotFound:
         logger.info("assistant_history_thread_absent story_scoped=1")
-        return []
+        return PriorHistory([])
     except story_data.StoryDataError:
         logger.warning("assistant_history_unavailable story_scoped=1")
-        return []
+        return PriorHistory([])
 
     raw = page.get("messages") if isinstance(page, dict) else None
     if not isinstance(raw, list):
-        return []
-    turns = _within_budget(_replayable(raw), limits.max_chars)
-    return [
-        {"role": role, "parts": [{"type": "text", "text": text}]}
-        for role, text in turns
-    ]
+        return PriorHistory([], summary)
+    turns = _within_budget(replayable_turns(raw), limits.max_chars)
+    return PriorHistory(
+        [
+            {"role": role, "parts": [{"type": "text", "text": text}]}
+            for role, text in turns
+        ],
+        summary,
+    )

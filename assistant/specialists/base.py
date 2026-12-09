@@ -29,7 +29,9 @@ ending. That is a craft question, not a gap in the material: answer it with
 concrete, specific advice that fits this story's premise, cast and open
 threads, and label anything new as a suggestion. Never answer that the material
 does not cover the question. Thin material means saying what you assumed, then
-still advising. You cannot change the story."""
+still advising. storyMemory holds facts and rules the writer keeps for the whole
+story: respect them, flag anything in the story that contradicts one, and name
+its section when you rely on it. You cannot change the story."""
 
 # Appended for specialists that answer the director rather than the writer.
 FINDINGS_RULES = """Explain the cause of a problem before proposing a fix. You

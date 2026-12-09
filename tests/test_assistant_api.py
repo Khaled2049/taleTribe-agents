@@ -8,7 +8,11 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from agents.storyAgent.llm_provider import _byok_config, _firebase_token
+from agents.storyAgent.llm_provider import (
+    _byok_config,
+    _firebase_token,
+    _selected_model,
+)
 from assistant.api import register_assistant
 from assistant.events import validate_event_sequence
 from config import Settings
@@ -32,6 +36,7 @@ class TextProvider:
     async def chat_stream(self, *_args, **_kwargs):
         self.calls += 1
         self.context = (_byok_config.get(), _firebase_token.get())
+        self.model = _selected_model.get()
         yield {"type": "text_delta", "text": "Hello."}
         yield {
             "type": "usage",
@@ -304,3 +309,49 @@ def test_malformed_provider_config_is_rejected(provider_config):
         "/assistant/run", json={**BODY, "providerConfig": provider_config}
     )
     assert response.status_code == 422
+
+
+def test_selected_model_reaches_the_provider_and_is_reset_after():
+    provider = TextProvider()
+    api, _ = client(provider=provider)
+    with patch("assistant.api.story_data_from_settings") as factory:
+        owned(factory)
+        response = api.post(
+            "/assistant/run", json={**BODY, "model": "anthropic/claude-sonnet-4-6"}
+        )
+    assert response.status_code == 200
+    assert provider.model == "anthropic/claude-sonnet-4-6"
+    assert _selected_model.get() == ""
+
+
+def test_byok_run_with_another_providers_model_is_refused_before_any_work():
+    provider = TextProvider()
+    api, _ = client(provider=provider)
+    with patch("assistant.api.story_data_from_settings") as factory:
+        owned(factory)
+        response = api.post(
+            "/assistant/run",
+            json={
+                **BODY,
+                "model": "anthropic/claude-sonnet-4-6",
+                "providerConfig": {"provider": "gemini", "apiKey": "k"},
+            },
+        )
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "model_not_available"
+    assert provider.calls == 0
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "claude-sonnet-4-6",
+        "mistral/large",
+        "gemini/",
+        "gemini/../../etc",
+        "gemini/" + "x" * 200,
+    ],
+)
+def test_malformed_model_is_rejected(model):
+    api, _ = client()
+    assert api.post("/assistant/run", json={**BODY, "model": model}).status_code == 422

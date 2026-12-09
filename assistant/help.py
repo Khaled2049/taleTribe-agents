@@ -164,14 +164,32 @@ HELP_CATALOG: tuple[Capability, ...] = (
         id="propose_story_changes",
         tools=assistant_tools("propose_story_changes"),
         gate="always",
-        title="Suggest changes to your cast, places and plot",
+        title="Suggest changes to your cast, places, plot and memory",
         summary=(
             "Draft a new character, place, plot line or plot event, or changes "
-            "to one you have. You review each change and nothing is saved "
-            "until you accept it."
+            "to one you have, and remember facts and rules in your story "
+            "memory. You review each change and nothing is saved until you "
+            "accept it."
         ),
         example="Add an abandoned hospital as a location.",
         limits="Up to 5 changes at a time. I cannot delete anything.",
+    ),
+    Capability(
+        id="plan_scene",
+        tools=assistant_tools("plan_scene"),
+        gate="always",
+        title="Plan a scene before it is written",
+        summary=(
+            "In plan mode I outline a scene first: the chapter, whose point of "
+            "view, how long, and its beats. You can edit the plan, and once you "
+            "approve it I draft the scene beat by beat."
+        ),
+        example="/plan Write the scene where Mara finds the letter.",
+        limits=(
+            "Up to 6 beats and 2,400 words. Turn plan mode on with the plan "
+            "chip or /plan. The draft appears in chat; nothing is added to "
+            "your chapter."
+        ),
     ),
     Capability(
         id="consult_specialist",

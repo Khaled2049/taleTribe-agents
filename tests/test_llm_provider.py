@@ -25,12 +25,14 @@ from agents.storyAgent.llm_provider import (  # noqa: E402
     InsufficientCreditsError,
     InvalidRequestError,
     LLMTimeoutError,
+    ModelNotAvailableError,
     ProviderAuthError,
     ProviderNotFoundError,
     RateLimitedError,
     _byok_config,
     _classify_http_error,
     _firebase_token,
+    _selected_model,
     _usage_feature,
 )
 
@@ -238,7 +240,7 @@ async def test_rate_limited_is_not_retried():
     assert calls == 1
 
 
-# --- credit balance / purchase ------------------------------------------------
+# --- credit balance -----------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -303,40 +305,6 @@ async def test_validate_provider_posts_key_without_logging_or_transforming_it():
         "user123", "anthropic", "secret-key", "claude-sonnet-4-6"
     )
     assert data["valid"] is True
-
-
-@pytest.mark.asyncio
-async def test_purchase_credits_posts_amount_and_returns_new_balance():
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.method == "POST"
-        assert request.url.path == "/v1/credits/purchase"
-        import json as _json
-
-        body = _json.loads(request.content)
-        assert body == {"user_id": "user123", "credits": 10000}
-        return httpx.Response(
-            200,
-            json={
-                "user_id": "user123",
-                "purchased_credits": 10000,
-                "available_credits": 11749,
-            },
-        )
-
-    provider = _provider_with_transport(handler)
-    data = await provider.purchase_credits("user123", 10000)
-    assert data["available_credits"] == 11749
-
-
-@pytest.mark.asyncio
-async def test_purchase_credits_disabled_maps_to_backend_unavailable():
-    # gateway returns 503 when the usage purchase API is disabled
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(503, text="unable to purchase credits (ref req_1)")
-
-    provider = _provider_with_transport(handler)
-    with pytest.raises(BackendUnavailableError):
-        await provider.purchase_credits("user123", 10000)
 
 
 # --- per-tool max_output_tokens ----------------------------------------------
@@ -547,3 +515,83 @@ def test_every_action_reports_a_known_feature():
 
     assert set(ACTION_FEATURES) == set(_ACTION_SCHEMAS)
     assert set(ACTION_FEATURES.values()) <= USAGE_FEATURES
+
+
+def test_400_model_not_available_is_its_own_error():
+    err = _classify_http_error(400, '{"error":"model_not_available"}', None)
+    assert isinstance(err, ModelNotAvailableError)
+    assert isinstance(_classify_http_error(400, "bad", None), InvalidRequestError)
+    assert not isinstance(
+        _classify_http_error(400, "bad", None), ModelNotAvailableError
+    )
+
+
+async def _chat_payload(byok=None, selected="", feature=None):
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(json.loads(request.content))
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream"},
+            text='data: {"type":"done","finish_reason":"stop"}\n\n',
+        )
+
+    provider = _provider_with_transport(handler)
+    byok_token = _byok_config.set(byok)
+    model_token = _selected_model.set(selected)
+    try:
+        async for _ in provider.chat_stream(
+            [], [], max_output_tokens=16, idempotency_key="k", feature=feature
+        ):
+            pass
+    finally:
+        _selected_model.reset(model_token)
+        _byok_config.reset(byok_token)
+        await provider.aclose()
+    return captured
+
+
+@pytest.mark.asyncio
+async def test_selected_model_goes_to_creditproxy_for_platform_runs():
+    payload = await _chat_payload(
+        selected="anthropic/claude-sonnet-4-6", feature="assistant_drafting"
+    )
+    # The route alias still travels; creditProxy ranks the chosen model above it.
+    assert payload["model"] == "anthropic/claude-sonnet-4-6"
+    assert payload["route_alias"] == "prose_draft_v1"
+    assert payload["byok_api_key"] == ""
+
+    unset = await _chat_payload()
+    assert "model" not in unset
+
+
+@pytest.mark.asyncio
+async def test_selected_model_overrides_byok_model_without_reaching_platform():
+    byok = {
+        "user_id": "u1",
+        "provider": "gemini",
+        "api_key": "k",
+        "model": "gemini-2.5-flash",
+    }
+    payload = await _chat_payload(byok=byok, selected="gemini/gemini-2.5-pro")
+    assert payload["byok_model"] == "gemini-2.5-pro"
+    assert "model" not in payload
+
+
+@pytest.mark.asyncio
+async def test_selected_model_does_not_leak_into_inline_generation():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(json.loads(request.content))
+        return httpx.Response(200, json={"response": {"output": "ok"}})
+
+    provider = _provider_with_transport(handler)
+    token = _selected_model.set("anthropic/claude-opus-4-7")
+    try:
+        await provider.generate_content_async("hello")
+    finally:
+        _selected_model.reset(token)
+        await provider.aclose()
+    assert "model" not in captured

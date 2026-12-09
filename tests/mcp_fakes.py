@@ -318,6 +318,7 @@ class FakeStoryData:
         self.thread_messages: dict[str, list[dict]] = {}
         self.profiles: dict[str, dict] = {}
         self.voice_profiles: dict[str, dict] = {}
+        self.memories: dict[str, list[dict]] = {}
         # Every path requested, so a test can assert on content=false.
         self.requests: list[tuple[str, dict]] = []
         self.writes: list[tuple[str, dict]] = []
@@ -407,7 +408,12 @@ class FakeStoryData:
         return record
 
     def seed_thread(self, thread_id: str, story_id: str) -> dict:
-        record = {"id": thread_id, "storyId": story_id, "messageCount": 0}
+        record = {
+            "id": thread_id,
+            "storyId": story_id,
+            "messageCount": 0,
+            "historyGeneration": 0,
+        }
         self.threads[thread_id] = record
         self.thread_messages.setdefault(thread_id, [])
         return record
@@ -439,6 +445,21 @@ class FakeStoryData:
     async def get_story(self, uid: str, story_id: str) -> dict:
         self.requests.append((f"/v1/stories/{story_id}", {}))
         return self._visible_story(uid, story_id)
+
+    def seed_memory(self, story_id: str, *entries: dict) -> None:
+        self.memories[story_id] = [
+            {"origin": "writer", "revision": 1, **entry} for entry in entries
+        ]
+
+    async def get_story_memory(self, uid: str, story_id: str) -> dict:
+        self.requests.append((f"/v1/stories/{story_id}/memory", {}))
+        self._owned_story(uid, story_id)
+        entries = self.memories.get(story_id, [])
+        return {
+            "storyId": story_id,
+            "entries": copy.deepcopy(entries),
+            "revision": 1 if entries else 0,
+        }
 
     async def get_voice_profile(self, uid: str, story_id: str) -> dict:
         from mcp_server import story_data
@@ -514,6 +535,28 @@ class FakeStoryData:
         thread = self.threads.get(thread_id)
         if thread is None or thread["storyId"] != story_id:
             raise story_data.NotFound(thread_id)
+        return copy.deepcopy(thread)
+
+    async def set_assistant_summary(
+        self,
+        uid: str,
+        story_id: str,
+        thread_id: str,
+        *,
+        summary: str,
+        through_sequence: int,
+        history_generation: int,
+    ) -> dict:
+        from mcp_server import story_data
+
+        self.requests.append(
+            (f"/v1/stories/{story_id}/assistant-threads/{thread_id}/summary", {})
+        )
+        self._owned_story(uid, story_id)
+        thread = self.threads[thread_id]
+        if thread["historyGeneration"] != history_generation:
+            raise story_data.Conflict(thread_id)
+        thread["summary"], thread["summaryThrough"] = summary, through_sequence
         return copy.deepcopy(thread)
 
     async def list_assistant_messages(
