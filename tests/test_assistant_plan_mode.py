@@ -62,7 +62,7 @@ async def run(provider, *, body=None, run_id="run-1", **kwargs):
             provider=provider,
             postgres=FakePostgres(),
             embedder=None,
-            limits=RunLimits(),
+            limits=kwargs.pop("limits", RunLimits()),
             specialists_enabled=kwargs.pop("specialists_enabled", True),
             **kwargs,
         )
@@ -98,10 +98,18 @@ async def test_plan_mode_offers_a_plan_and_withholds_writing_tools(story):
 
 
 async def test_without_plan_mode_there_is_no_plan_tool(story):
-    for body, enabled in (({}, True), ({"mode": "plan"}, False)):
-        provider = CastProvider([FINAL_ROUND])
-        await run(provider, body=body, specialists_enabled=enabled)
-        assert "propose_scene_plan" not in provider.requests[0]["tools"]
+    provider = CastProvider([FINAL_ROUND])
+    await run(provider, body={})
+    assert "propose_scene_plan" not in provider.requests[0]["tools"]
+
+
+async def test_plan_mode_without_specialists_is_refused_not_run_as_a_turn(story):
+    # A normal turn would offer every proposal tool and might write the scene.
+    provider = CastProvider([FINAL_ROUND])
+    events = await run(provider, specialists_enabled=False)
+    validate_event_sequence(events)
+    assert events[-1].type == "run.failed"
+    assert provider.requests == []
 
 
 async def test_a_plan_is_bound_to_its_chapter_and_waits_for_approval(story):
@@ -208,6 +216,50 @@ async def test_a_failed_beat_stops_and_keeps_what_was_written(story):
     ) == 1
     assert "".join(e.part.text for e in events if e.type == "text.done") == "One."
     assert events[-1].type == "run.completed"
+
+
+async def test_a_plan_stops_cleanly_when_model_calls_run_out(story):
+    _, base = await proposed(story)
+    provider = CastProvider([FINAL_ROUND], {"Drafting Agent": draft_reply(["Beat."])})
+    events = await run(
+        provider,
+        body={
+            "continuation": {**base, "decision": "approved", "plan": base["proposal"]}
+        },
+        run_id="run-2",
+        limits=RunLimits(max_model_calls=2),
+    )
+    validate_event_sequence(events)
+    # Each beat is a billed call, so the budget caps them.
+    assert len(provider.calls_to("Drafting Agent")) == 2
+    text = "".join(e.part.text for e in events if e.type == "text.done")
+    assert text.startswith("Beat.\n\nBeat.\n\n(Stopped before beat 3 of 3")
+    assert "model calls" in text
+    assert (
+        events[-1].type == "run.completed" and events[-1].finish_reason == "max_steps"
+    )
+
+
+async def test_a_plan_starts_no_beat_it_has_no_time_to_finish(story):
+    _, base = await proposed(story)
+    provider = CastProvider([FINAL_ROUND], {"Drafting Agent": draft_reply(["Beat."])})
+    events = await run(
+        provider,
+        body={
+            "continuation": {**base, "decision": "approved", "plan": base["proposal"]}
+        },
+        run_id="run-2",
+        limits=RunLimits(timeout_seconds=10),
+    )
+    validate_event_sequence(events)
+    # No beat is opened that the run's timeout would cut off half written.
+    assert provider.calls_to("Drafting Agent") == []
+    assert not [e for e in events if e.type.startswith("tool.")]
+    text = "".join(e.part.text for e in events if e.type == "text.done")
+    assert "Stopped before beat 1 of 3" in text and "time" in text
+    assert (
+        events[-1].type == "run.completed" and events[-1].finish_reason == "max_steps"
+    )
 
 
 async def test_a_rejected_plan_writes_nothing(story):

@@ -1,9 +1,11 @@
 """`/compact`: one tool-free call whose summary is stored and used later."""
 
 import pytest
+from pydantic import ValidationError
 
 from assistant.compact import MAX_COMPACT_INPUT_CHARS
 from assistant.events import validate_event_sequence
+from assistant.protocol import AgentRunRequest
 from tests.test_assistant_run import owned_story  # noqa: F401
 from tests.test_assistant_run import (
     BODY,
@@ -50,7 +52,7 @@ async def test_compact_summarises_and_stores_through_the_last_message(threaded):
     assert thread["summary"] == "- Mina wants the lamp lit."
     assert thread["summaryThrough"] == 4
     done = [e for e in events if e.type == "text.done"][-1]
-    assert "covers 4 earlier messages" in done.part.text
+    assert "Covers 4 earlier messages" in done.part.text
     assert events[-1].type == "run.completed"
 
 
@@ -116,6 +118,22 @@ async def test_an_unanswered_or_running_turn_is_left_for_later(threaded):
     assert saved(threaded) == 4
 
 
+async def test_a_turn_awaiting_approval_stops_the_cursor_wherever_it_is(threaded):
+    # A proposal left pending, then more chat: the pending exchange is neither
+    # summarised nor passed, so once approved it is still in the history.
+    threaded.seed_message(THREAD, "user", "Add Tam.")
+    threaded.seed_message(THREAD, "assistant", "Proposal.", status="requires_action")
+    threaded.seed_message(THREAD, "user", "Also, the weather?")
+    threaded.seed_message(THREAD, "assistant", "A storm.")
+    provider = FakeProvider(SUMMARY_ROUND)
+
+    await collect(provider, body=compact_body())
+
+    transcript = provider.requests[0]["messages"][1]["parts"][0]["text"]
+    assert "Add Tam." not in transcript and "A storm." not in transcript
+    assert saved(threaded) == 4
+
+
 async def test_a_full_page_keeps_its_last_exchange_for_the_next_page(
     threaded, monkeypatch
 ):
@@ -138,6 +156,17 @@ async def test_text_then_an_error_saves_nothing(threaded):
     assert "summary" not in threaded.threads[THREAD]
     done = [e for e in events if e.type == "text.done"][-1]
     assert "nothing changed" in done.part.text
+    # Nothing claims the summary replaced anything.
+    assert "Covers" not in done.part.text and "instead of" not in done.part.text
+
+
+@pytest.mark.parametrize("text", ["Summarise our chat", "/compact the fight scene"])
+def test_compact_mode_needs_the_command_text(text):
+    # History tells a /compact exchange by its text, so the two must agree.
+    body = {**compact_body(), "userId": "uid-1"}
+    body["message"] = {"role": "user", "parts": [{"type": "text", "text": text}]}
+    with pytest.raises(ValidationError, match="compact"):
+        AgentRunRequest.model_validate(body)
 
 
 async def test_a_summary_cut_off_at_the_token_limit_saves_nothing(threaded):

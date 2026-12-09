@@ -30,7 +30,7 @@ from agents.storyAgent.llm_provider import (
     ProviderNotFoundError,
     RateLimitedError,
 )
-from assistant.compact import compact_thread
+from assistant.compact import CompactResult, compact_thread
 from assistant.entity_changes import (
     ProposalRejected,
     bind_story_changes,
@@ -616,6 +616,17 @@ def _tool_error_message(code: ErrorCode) -> dict[str, Any]:
     return {"error": {"code": code.value, "message": safe_message(code)}}
 
 
+# Time kept back from the run's deadline to close a plan's last beat, and the
+# least worth starting a beat with.
+PLAN_FINISH_RESERVE_SECONDS = 5.0
+PLAN_MIN_BEAT_SECONDS = 15.0
+
+
+@dataclass
+class _PlanResult:
+    outcome: str = "failed"
+
+
 async def _draft_plan(
     plan: ScenePlan,
     *,
@@ -626,14 +637,39 @@ async def _draft_plan(
     ctx: ToolContext,
     limits: RunLimits,
     billing: str,
+    budget: RunBudget,
+    deadline: float,
+    result: _PlanResult,
 ) -> AsyncIterator[BaseEvent]:
     """Draft an approved plan one beat at a time, each beat its own progress part.
 
     The prose streams into the reply; a beat that fails ends the run there and
-    keeps what was already written, since that text is the writer's."""
+    keeps what was already written, since that text is the writer's.
+
+    Each beat is a billed model call taken from the run's budget, and gets only
+    the time the run has left, so the run's own timeout never cuts one off half
+    written. When either runs out the run stops before the next beat and says so."""
+    loop = asyncio.get_running_loop()
     written = ""
     finish = "stop"
     for index, beat in enumerate(plan.beats):
+        beat_seconds = min(
+            limits.specialist_timeout_seconds,
+            deadline - loop.time() - PLAN_FINISH_RESERVE_SECONDS,
+        )
+        out_of_time = beat_seconds < PLAN_MIN_BEAT_SECONDS
+        if out_of_time or not budget.take_director_call():
+            reason = "time" if out_of_time else "model calls"
+            note = (
+                ("\n\n" if written else "")
+                + f"(Stopped before beat {index + 1} of {len(plan.beats)}: this "
+                f"reply ran out of {reason}. Ask me to continue from there.)"
+            )
+            yield events.emit(TextDelta, text=note)
+            yield events.emit(TextDone, part=TextPart(type="text", text=note))
+            yield events.emit(RunCompleted, finish_reason="max_steps")
+            result.outcome = "plan_partial" if written else "failed"
+            return
         call_id = f"beat-{proposal_id.removeprefix('proposal-')}-{index}"
         arguments = {"index": index, "summary": beat.summary}
         yield events.emit(ToolStarted, tool_call_id=call_id, name="draft_plan_beat")
@@ -652,7 +688,7 @@ async def _draft_plan(
             run_id=run_id,
             provider=provider,
             ctx=ctx,
-            timeout_seconds=limits.specialist_timeout_seconds,
+            timeout_seconds=beat_seconds,
         ):
             if isinstance(item, ConsultOutcome):
                 outcome = item
@@ -674,8 +710,10 @@ async def _draft_plan(
             )
             if code is ErrorCode.STORY_ACCESS_DENIED or not written:
                 yield events.emit(RunFailed, code=code, message=safe_message(code))
+                result.outcome = "failed"
             else:
                 yield events.emit(RunCompleted, finish_reason="stop")
+                result.outcome = "plan_partial"
             return
         yield events.emit(
             ToolCompleted,
@@ -690,6 +728,7 @@ async def _draft_plan(
         if outcome.finish_reason == "length":
             finish = "length"
     yield events.emit(RunCompleted, finish_reason=finish)
+    result.outcome = "plan_drafted"
 
 
 async def run_assistant(
@@ -789,8 +828,20 @@ async def run_assistant(
     nudged_for_empty_reply = False
 
     try:
-        async with asyncio.timeout(limits.timeout_seconds):
+        async with asyncio.timeout(limits.timeout_seconds) as scope:
+            if request.mode == "plan" and continuation is None and not plan:
+                # Falling back to a normal turn would hand the model every
+                # proposal tool and let it write the scene the writer asked
+                # only to have planned.
+                # Specialists are always on in the service, so this is a
+                # misconfigured deployment rather than anything the writer did.
+                logger.warning("assistant_plan_mode_unavailable")
+                code = ErrorCode.INTERNAL_ERROR
+                yield events.emit(RunFailed, code=code, message=safe_message(code))
+                outcome = "failed"
+                return
             if request.mode == "compact" and continuation is None:
+                compacted = CompactResult()
                 async for event in compact_thread(
                     uid=request.user_id,
                     story_id=request.story_id,
@@ -799,9 +850,10 @@ async def run_assistant(
                     run_id=run_id,
                     provider=provider,
                     usage_fields=lambda raw: _usage_fields(raw, billing),
+                    result=compacted,
                 ):
                     yield event
-                outcome = "compacted"
+                outcome = "compacted" if compacted.saved else "compact_unsaved"
                 return
             if continuation is not None:
                 is_entity = isinstance(continuation, EntityContinuation)
@@ -833,6 +885,7 @@ async def run_assistant(
                         return
                     if continuation.decision == "approved":
                         assert continuation.plan is not None  # model-validated
+                        drafted = _PlanResult()
                         async for event in _draft_plan(
                             continuation.plan,
                             proposal_id=continuation.proposal_id,
@@ -842,9 +895,12 @@ async def run_assistant(
                             ctx=runtime.ctx,
                             limits=limits,
                             billing=billing,
+                            budget=budget,
+                            deadline=scope.when() or float("inf"),
+                            result=drafted,
                         ):
                             yield event
-                        outcome = "plan_drafted"
+                        outcome = drafted.outcome
                         return
                 if (
                     isinstance(continuation, EntityContinuation)
