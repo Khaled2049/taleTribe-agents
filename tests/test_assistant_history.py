@@ -130,3 +130,13 @@ async def test_compact_exchanges_are_not_replayed(threaded):
     texts = [turn["parts"][0]["text"] for turn in await fetch()]
 
     assert texts == ["Who is Mina?", "The keeper.", "And Tam?", "The ferryman."]
+
+
+async def test_a_message_that_only_starts_with_compact_is_replayed(threaded):
+    # Only the exact command is a compaction; this was an ordinary turn.
+    threaded.seed_message("thread-1", "user", "/compact the fight scene")
+    threaded.seed_message("thread-1", "assistant", "Here it is, shorter.")
+
+    texts = [turn["parts"][0]["text"] for turn in await fetch()]
+
+    assert texts == ["/compact the fight scene", "Here it is, shorter."]

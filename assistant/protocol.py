@@ -586,6 +586,15 @@ class UserMessage(StrictModel):
     parts: list[UserTextPart] = Field(min_length=1, max_length=MAX_PARTS_PER_MESSAGE)
 
 
+COMPACT_COMMAND = "/compact"
+
+
+def is_compact_command(text: str) -> bool:
+    """Whether a writer message is the `/compact` command: exactly that text,
+    case aside, as the browser sends it."""
+    return text.strip().lower() == COMPACT_COMMAND
+
+
 class RunRequest(StrictModel):
     """What the browser sends. Carries no identity -- see the module docstring."""
 
@@ -611,6 +620,17 @@ class RunRequest(StrictModel):
     model: Optional[str] = Field(
         default=None, max_length=MAX_MODEL_ID_CHARS, pattern=MODEL_ID_PATTERN
     )
+
+    @model_validator(mode="after")
+    def _compact_is_the_command(self) -> "RunRequest":
+        # History recognises a /compact exchange by its text, so the mode and
+        # the text must agree: a summary is never replayed as a turn, and a
+        # real answer is never dropped as one.
+        if self.mode == "compact" and not is_compact_command(
+            "".join(part.text for part in self.message.parts)
+        ):
+            raise ValueError('mode "compact" needs the message "/compact"')
+        return self
 
 
 class ProviderConfig(StrictModel):

@@ -4,6 +4,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from assistant.protocol import is_compact_command
 from mcp_server import story_data
 
 logger = logging.getLogger(__name__)
@@ -38,10 +39,6 @@ def _text_of(parts: Any) -> str:
     return "\n".join(chunks)
 
 
-def _is_compact(text: str) -> bool:
-    return text.split(maxsplit=1)[0].lower() == "/compact" if text else False
-
-
 def replayable_turns(messages: list[dict]) -> list[tuple[str, str]]:
     """Complete user/assistant text turns, without `/compact` exchanges: their
     reply is the summary, which the prompt already carries."""
@@ -57,7 +54,7 @@ def replayable_turns(messages: list[dict]) -> list[tuple[str, str]]:
             continue
         text = _text_of(message.get("parts"))
         if role == "user":
-            skip_reply = _is_compact(text)
+            skip_reply = is_compact_command(text)
             if skip_reply:
                 continue
         elif skip_reply:
