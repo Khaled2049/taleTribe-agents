@@ -128,6 +128,23 @@ async def test_a_memory_update_binds_the_entrys_own_revision(story):
             "already holds",
         ),
         (
+            # Whitespace runs aside too, as the prompt renders it.
+            [
+                {
+                    "operation": "memory.create",
+                    "fields": {"text": " Mara  never swears. "},
+                }
+            ],
+            "already holds",
+        ),
+        (
+            [
+                {"operation": "memory.create", "fields": {"text": "Same thing."}},
+                {"operation": "memory.create", "fields": {"text": "Same  thing. "}},
+            ],
+            "same memory entry twice",
+        ),
+        (
             [
                 {
                     "operation": "memory.update",

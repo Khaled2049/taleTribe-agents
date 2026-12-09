@@ -197,6 +197,12 @@ async def _bind_chapter(ref: str, reader: _StoryReader) -> BoundReference:
     return BoundReference(id=chapter_id, label=labels[chapter_id])
 
 
+def memory_key(entry_text: str) -> str:
+    """Memory text as compared for duplicates: case and whitespace runs aside,
+    as the prompt renders it."""
+    return " ".join(entry_text.split()).casefold()
+
+
 def _memory_label(entry_text: str) -> str:
     text = " ".join(entry_text.split())
     return text if len(text) <= 120 else text[:119] + "…"
@@ -205,9 +211,9 @@ def _memory_label(entry_text: str) -> str:
 async def _bind_memory(change: StoryChangeDraft, reader: _StoryReader) -> StoryChange:
     """A memory entry by id or exact text, bound to that entry's own revision."""
     entries = await reader.memory()
-    wanted = (change.fields.text or "").strip().casefold()
+    wanted = memory_key(change.fields.text or "")
     if change.is_create:
-        if any(str(e.get("text") or "").strip().casefold() == wanted for e in entries):
+        if any(memory_key(str(e.get("text") or "")) == wanted for e in entries):
             raise ProposalRejected(
                 "Story memory already holds that entry. Propose an update instead."
             )
@@ -219,9 +225,7 @@ async def _bind_memory(change: StoryChangeDraft, reader: _StoryReader) -> StoryC
     assert change.entity_id is not None  # enforced by the schema
     ref = change.entity_id.strip()
     matches = [e for e in entries if str(e.get("id")) == ref] or [
-        e
-        for e in entries
-        if str(e.get("text") or "").strip().casefold() == ref.casefold()
+        e for e in entries if memory_key(str(e.get("text") or "")) == memory_key(ref)
     ]
     if len(matches) != 1:
         raise ProposalRejected(
@@ -353,8 +357,11 @@ async def bind_story_changes(
     targets: set[tuple[str, str]] = set()
     for bound in changes:
         if bound.is_create:
-            name = bound.fields.text if bound.kind == "memory" else bound.label
-            create_key = (bound.kind, bound.plot_line_id or "", (name or "").casefold())
+            if bound.kind == "memory":
+                name = memory_key(bound.fields.text or "")
+            else:
+                name = (bound.label or "").casefold()
+            create_key = (bound.kind, bound.plot_line_id or "", name)
             if create_key in created:
                 if bound.kind == "memory":
                     raise ProposalRejected(
