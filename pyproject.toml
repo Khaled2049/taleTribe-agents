@@ -46,7 +46,7 @@ optional = true
 [tool.poetry.group.image-gen.dependencies]
 torch = ">=2.0.0"
 diffusers = ">=0.21.0"
-transformers = ">=5.10.0,<6.0.0"
+transformers = ">=5.25.0,<6.0.0"
 sentencepiece = ">=0.2.0"
 Pillow = ">=10.0.0"
 
