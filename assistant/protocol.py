@@ -595,6 +595,21 @@ def is_compact_command(text: str) -> bool:
     return text.strip().lower() == COMPACT_COMMAND
 
 
+class InlineTarget(StrictModel):
+    kind: Literal["character", "place", "plot", "event"]
+    entity_id: str = Field(min_length=1, max_length=MAX_ID_CHARS)
+    revision: int = Field(ge=0)
+    plot_line_id: Optional[str] = Field(
+        default=None, min_length=1, max_length=MAX_ID_CHARS
+    )
+
+    @model_validator(mode="after")
+    def _check_line(self) -> "InlineTarget":
+        if (self.kind == "event") != (self.plot_line_id is not None):
+            raise ValueError("Only an event needs a plot line")
+        return self
+
+
 class RunRequest(StrictModel):
     """What the browser sends. Carries no identity -- see the module docstring."""
 
@@ -611,7 +626,18 @@ class RunRequest(StrictModel):
     # this field turns it on; a model cannot enter room mode by itself.
     # "plan" outlines a scene for approval instead of writing it. Like room
     # mode, only this field turns it on.
-    mode: Optional[Literal["room", "plan", "compact"]] = None
+    mode: Optional[
+        Literal[
+            "room",
+            "plan",
+            "compact",
+            "create_character",
+            "create_place",
+            "create_plot",
+            "edit_entry",
+        ]
+    ] = None
+    inline_target: Optional[InlineTarget] = None
     # The thread's permission mode. Only "read_only" changes the run: "auto"
     # is applied by the browser, which still receives every approval.
     edit_mode: Optional[Literal["ask", "auto", "read_only"]] = None
@@ -622,7 +648,21 @@ class RunRequest(StrictModel):
     )
 
     @model_validator(mode="after")
-    def _compact_is_the_command(self) -> "RunRequest":
+    def _check_mode(self) -> "RunRequest":
+        if (self.mode == "edit_entry") != (self.inline_target is not None):
+            raise ValueError("An inline edit needs exactly one target")
+        if (
+            self.mode
+            and (self.mode.startswith("create_") or self.inline_target)
+            and (
+                self.thread_id
+                or self.editor_context
+                or self.continuation
+                or self.edit_mode
+            )
+        ):
+            raise ValueError("Inline drafts must be independent of a chat or editor")
+
         # History recognises a /compact exchange by its text, so the mode and
         # the text must agree: a summary is never replayed as a turn, and a
         # real answer is never dropped as one.

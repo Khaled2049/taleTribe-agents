@@ -19,12 +19,16 @@ from typing import Any, Optional
 from assistant.plot_links import chapter_labels
 from assistant.protocol import (
     MAX_ENTITY_NAME_CHARS,
+    MAX_STORY_CHANGES,
+    STORY_CHANGE_FIELDS,
     UNASSIGNED_CHAPTER,
     BoundReference,
     EntityContinuation,
+    InlineTarget,
     ProposeStoryChangesArgs,
     StoryChange,
     StoryChangeDraft,
+    StoryChangeFields,
 )
 from assistant.tools import ProposeStoryChangesDraft, ToolContext
 from mcp_server import data, story_data
@@ -97,6 +101,34 @@ class _StoryReader:
         if plot_line_id not in self._plots:
             self._plots[plot_line_id] = await self.entity("plots", plot_line_id)
         return self._plots[plot_line_id]
+
+
+async def inline_context(
+    target: InlineTarget, ctx: ToolContext
+) -> Optional[dict[str, Any]]:
+    """Read the exact row the writer saw. Exclude unrelated and private fields."""
+    await data.get_owned_story(ctx.story_id, ctx.user_id)
+    reader = _StoryReader(ctx)
+    if target.kind == "event":
+        lines = await reader.roster("plots")
+        line = next((p for p in lines if p.get("id") == target.plot_line_id), None)
+        rows = (line or {}).get("events") or []
+    else:
+        rows = await reader.roster(COLLECTION_BY_KIND[target.kind])
+    row = next((e for e in rows if e.get("id") == target.entity_id), None)
+    if not row or _revision(row) != target.revision:
+        return None
+    keys = {
+        StoryChangeFields.model_fields[k].alias or k
+        for k in STORY_CHANGE_FIELDS[target.kind]
+    }
+    if target.kind == "event":
+        keys.add("chapterId")
+    return {
+        k: str(v)[:1500] if isinstance(v, str) else v
+        for k, v in row.items()
+        if k in keys
+    }
 
 
 async def _check_event_references(
@@ -242,7 +274,35 @@ async def _bind_memory(change: StoryChangeDraft, reader: _StoryReader) -> StoryC
     )
 
 
-async def _bind_change(change: StoryChangeDraft, reader: _StoryReader) -> StoryChange:
+def normalize_plot_draft(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Recover a chapter event submitted as a line, before strict validation."""
+    changes = arguments.get("changes")
+    if not isinstance(changes, list):
+        return arguments
+    normalized = []
+    for change in changes:
+        if isinstance(change, dict) and change.get("plotLineId"):
+            fields = change.get("fields")
+            operation = change.get("operation")
+            if isinstance(fields, dict) and (
+                operation == "event.create"
+                or (operation == "plot.create" and fields.get("chapter"))
+            ):
+                fields = fields.copy()
+                for source, target in (
+                    ("description", "content"),
+                    ("significance", "notes"),
+                ):
+                    if fields.get(source) and not fields.get(target):
+                        fields[target] = fields.pop(source)
+                change = {**change, "operation": "event.create", "fields": fields}
+        normalized.append(change)
+    return {**arguments, "changes": normalized}
+
+
+async def _bind_change(
+    change: StoryChangeDraft, reader: _StoryReader, new_line: Optional[str] = None
+) -> StoryChange:
     """Resolve one change's targets.
 
     A reference may be an id or an exact name. The model works from a roster of
@@ -260,7 +320,11 @@ async def _bind_change(change: StoryChangeDraft, reader: _StoryReader) -> StoryC
     if change.kind == "event":
         assert plot_line_id is not None  # enforced by the schema
         plots = await reader.roster("plots")
-        plot = _one(plots, plot_line_id, "plot line")
+        plot = (
+            {"id": new_line, "events": []}
+            if new_line
+            else _one(plots, plot_line_id, "plot line")
+        )
         held = None
         if not change.is_create:
             assert entity_id is not None  # enforced by the schema
@@ -350,7 +414,38 @@ async def bind_story_changes(
     await data.get_owned_story(ctx.story_id, ctx.user_id)
     reader = _StoryReader(ctx)
 
-    changes = [await _bind_change(change, reader) for change in draft.changes]
+    # A new line and its events are reviewed and saved as one contiguous group.
+    # The temporary reference never goes to story-data.
+    changes: list[StoryChange] = []
+    new_lines: dict[str, str] = {}
+    for change in draft.changes:
+        ref = None
+        if change.operation == "event.create" and change.plot_line_id:
+            name = change.plot_line_id.strip()
+            line_key = name.casefold()
+            if not new_lines and not await reader.roster("plots") and name:
+                # First event on an empty board: make the implied line explicit.
+                if (
+                    len(draft.changes) >= MAX_STORY_CHANGES
+                    or len(name) > MAX_ENTITY_NAME_CHARS
+                ):
+                    raise ProposalRejected("Include a plot.create before its events.")
+                line = StoryChangeDraft(operation="plot.create", fields={"name": name})
+                new_lines[line_key] = f"new-plot:{len(changes)}"
+                changes.append(await _bind_change(line, reader))
+            ref = new_lines.get(line_key)
+            if (
+                ref
+                and ref != f"new-plot:{len(changes) - 1}"
+                and changes[-1].plot_line_id != ref
+            ):
+                raise ProposalRejected(
+                    "Group each new line's events immediately after plot.create."
+                )
+        bound = await _bind_change(change, reader, ref)
+        if change.operation == "plot.create":
+            new_lines[bound.label.casefold()] = f"new-plot:{len(changes)}"
+        changes.append(bound)
 
     # Checked on resolved ids, so a name and an id for one row still collide.
     created: set[tuple[str, str, str]] = set()
