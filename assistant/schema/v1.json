@@ -549,6 +549,53 @@
           "title": "EntityContinuation",
           "type": "object"
         },
+        "InlineTarget": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "character",
+                "place",
+                "plot",
+                "event"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "entityId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Entityid",
+              "type": "string"
+            },
+            "revision": {
+              "minimum": 0,
+              "title": "Revision",
+              "type": "integer"
+            },
+            "plotLineId": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Plotlineid"
+            }
+          },
+          "required": [
+            "kind",
+            "entityId",
+            "revision"
+          ],
+          "title": "InlineTarget",
+          "type": "object"
+        },
         "InsertOperation": {
           "additionalProperties": false,
           "description": "Reserved for a later editor phase; Phase 5 rejects it at execution.",
@@ -1519,7 +1566,11 @@
               "enum": [
                 "room",
                 "plan",
-                "compact"
+                "compact",
+                "create_character",
+                "create_place",
+                "create_plot",
+                "edit_entry"
               ],
               "type": "string"
             },
@@ -1529,6 +1580,17 @@
           ],
           "default": null,
           "title": "Mode"
+        },
+        "inlineTarget": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InlineTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "editMode": {
           "anyOf": [
@@ -1921,6 +1983,53 @@
             "proposal"
           ],
           "title": "EntityContinuation",
+          "type": "object"
+        },
+        "InlineTarget": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "character",
+                "place",
+                "plot",
+                "event"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "entityId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Entityid",
+              "type": "string"
+            },
+            "revision": {
+              "minimum": 0,
+              "title": "Revision",
+              "type": "integer"
+            },
+            "plotLineId": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Plotlineid"
+            }
+          },
+          "required": [
+            "kind",
+            "entityId",
+            "revision"
+          ],
+          "title": "InlineTarget",
           "type": "object"
         },
         "InsertOperation": {
@@ -2934,7 +3043,11 @@
               "enum": [
                 "room",
                 "plan",
-                "compact"
+                "compact",
+                "create_character",
+                "create_place",
+                "create_plot",
+                "edit_entry"
               ],
               "type": "string"
             },
@@ -2944,6 +3057,17 @@
           ],
           "default": null,
           "title": "Mode"
+        },
+        "inlineTarget": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InlineTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "editMode": {
           "anyOf": [

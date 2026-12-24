@@ -654,3 +654,181 @@ def test_a_bound_change_must_resolve_what_it_sets():
     # Prerequisites were removed; the model can no longer set them.
     with pytest.raises(ValidationError):
         StoryChangeDraft.model_validate(update_storm(requires=["The storm"]))
+
+
+async def test_first_plot_event_recovers_chapter_draft_for_review(story):
+    story.entities[("story-1", "plots")] = []
+    story.seed_chapter("story-1", "ch-1", title="The Valley", position=1.0)
+    before = repr(story.entities)
+    events = await collect(
+        FakeProvider(
+            proposal_round(
+                {
+                    "operation": "plot.create",
+                    "plotLineId": "Childhood",
+                    "fields": {
+                        "name": "The height notch",
+                        "chapter": "Chapter 1",
+                        "description": "Father marks the table leg.",
+                        "significance": "Family expectations",
+                    },
+                }
+            )
+        )
+    )
+    validate_event_sequence(events)
+    assert events[-2].type == "approval.requested"
+    line, beat = next(
+        e.part.arguments["changes"] for e in events if e.type == "tool.completed"
+    )
+    assert line["operation"] == "plot.create"
+    assert line["fields"] == {"name": "Childhood"}
+    assert beat["operation"] == "event.create"
+    assert beat["plotLineId"] == "new-plot:0"
+    assert beat["boundChapter"]["id"] == "ch-1"
+    assert beat["fields"]["content"] == "Father marks the table leg."
+    assert beat["fields"]["notes"] == "Family expectations"
+    assert repr(story.entities) == before
+
+
+async def test_events_can_follow_a_new_line_alongside_existing_lines(planned):
+    line = {"operation": "plot.create", "fields": {"name": "Childhood"}}
+    beat = {
+        "operation": "event.create",
+        "plotLineId": "Childhood",
+        "fields": {"name": "Leaving", "chapter": "1"},
+    }
+    proposal = await bind(
+        UPDATE_MINA, line, beat, {**beat, "fields": {"name": "Return"}}
+    )
+    assert [c.plot_line_id for c in proposal.changes[2:]] == ["new-plot:1"] * 2
+    with pytest.raises(ProposalRejected):
+        await bind(line, {**beat, "fields": {"name": "Lost", "chapter": "99"}})
+
+
+@pytest.mark.parametrize(
+    "mode,changes",
+    [
+        ("create_place", [CREATE_PLACE]),
+        (
+            "create_character",
+            [
+                {"operation": "character.create", "fields": {"name": name}}
+                for name in ["Ada", "Rae", "Sol", "Finn", "Kit"]
+            ],
+        ),
+        (
+            "create_plot",
+            [
+                {"operation": "plot.create", "fields": {"name": "Childhood"}},
+                {
+                    "operation": "event.create",
+                    "plotLineId": "Childhood",
+                    "fields": {"name": "Departure", "chapter": "1"},
+                },
+            ],
+        ),
+    ],
+)
+async def test_inline_draft_offers_only_the_proposal_tool(planned, mode, changes):
+    before = repr(planned.entities)
+    provider = FakeProvider(proposal_round(*changes))
+    events = await collect(provider, body={**BODY, "mode": mode})
+    validate_event_sequence(events)
+    assert events[-2].type == "approval.requested"
+    assert [t["name"] for t in provider.requests[0]["tools"]] == [
+        "propose_story_changes"
+    ]
+    assert repr(planned.entities) == before
+
+
+async def test_inline_creation_rejects_updates_and_unrelated_proposals(story):
+    provider = FakeProvider(
+        proposal_round(UPDATE_MINA), proposal_round(CREATE_PLACE, call_id="second")
+    )
+    events = await collect(provider, body={**BODY, "mode": "create_character"})
+    assert not any(e.type == "approval.requested" for e in events)
+    assert len(provider.requests) == 2
+    with pytest.raises(ValidationError):
+        AgentRunRequest.model_validate(
+            {**BODY, "mode": "create_character", "threadId": "chat"}
+        )
+
+
+async def test_inline_place_edit_cannot_create_or_retarget(story):
+    story.seed_entity(
+        "story-1",
+        "places",
+        "abyss",
+        name="Sunless Abyss",
+        description="Frozen sea",
+        revision=3,
+    )
+    body = {
+        **BODY,
+        "mode": "edit_entry",
+        "inlineTarget": {"kind": "place", "entityId": "abyss", "revision": 3},
+    }
+    change = {
+        "operation": "place.update",
+        "entityId": "Sunless Abyss",
+        "fields": {"description": "A desert of black sand."},
+    }
+    wrong = {**change, "entityId": "The Lamp Room"}
+    rejected = await collect(
+        FakeProvider(
+            proposal_round(CREATE_PLACE), proposal_round(wrong, call_id="wrong")
+        ),
+        body=body,
+    )
+    assert not any(e.type == "approval.requested" for e in rejected)
+    provider = FakeProvider(proposal_round(change))
+    events = await collect(provider, body=body)
+    assert "Frozen sea" in str(provider.requests[0]["messages"][0])
+    assert events[-2].type == "approval.requested"
+    patch = next(
+        e.part.arguments["changes"][0] for e in events if e.type == "tool.completed"
+    )
+    assert patch["entityId"] == "abyss" and patch["baseRevision"] == 3
+    assert patch["fields"] == change["fields"]
+
+
+async def test_changed_inline_entry_stops_before_model_call(story):
+    provider = FakeProvider()
+    events = await collect(
+        provider,
+        body={
+            **BODY,
+            "mode": "edit_entry",
+            "inlineTarget": {"kind": "character", "entityId": "char-1", "revision": 3},
+        },
+    )
+    assert events[-1].type == "run.failed"
+    assert not provider.requests
+
+
+async def test_inline_event_edit_preserves_its_line(story):
+    provider = FakeProvider(
+        proposal_round(
+            {
+                "operation": "event.update",
+                "plotLineId": "The Wreck",
+                "entityId": "The storm",
+                "fields": {"content": "Rain begins."},
+            }
+        )
+    )
+    events = await collect(
+        provider,
+        body={
+            **BODY,
+            "mode": "edit_entry",
+            "inlineTarget": {
+                "kind": "event",
+                "plotLineId": "plot-1",
+                "entityId": "event-1",
+                "revision": 7,
+            },
+        },
+    )
+    assert events[-2].type == "approval.requested"
