@@ -38,3 +38,32 @@ jobs:
           OWN_SERVICE: novelsync-agents
           OTHER_SERVICE: novelsync-recs
         run: bash .github/scripts/verify-google-auth.sh
+
+  # Runs on main without a protected environment, so both providers must refuse it.
+  without-environment:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Expect both providers to reject this job
+        run: |
+          set -euo pipefail
+          pools=projects/793308156964/locations/global/workloadIdentityPools
+          for provider in github-pool/providers/github-provider github-infrastructure/providers/manual-terraform; do
+            token=$(curl -sS --fail --max-time 20 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://iam.googleapis.com/$pools/$provider" | jq -er .value)
+            echo "::add-mask::$token"
+            code=$(jq -nc --arg a "//iam.googleapis.com/$pools/$provider" --arg t "$token" '{
+              grantType: "urn:ietf:params:oauth:grant-type:token-exchange", audience: $a,
+              scope: "https://www.googleapis.com/auth/cloud-platform",
+              requestedTokenType: "urn:ietf:params:oauth:token-type:access_token",
+              subjectToken: $t, subjectTokenType: "urn:ietf:params:oauth:token-type:jwt"}' |
+              curl -sS --max-time 20 -o body.json -w '%{http_code}' -H 'Content-Type: application/json' -d @- https://sts.googleapis.com/v1/token)
+            reason=$(jq -r '.error_description // empty' body.json)
+            if [ "$code" != 400 ] || [ "$reason" != "The given credential is rejected by the attribute condition." ]; then
+              echo "FAIL: $provider (HTTP $code)"; exit 1
+            fi
+            echo "PASS: $provider refused this job (HTTP $code, attribute condition)"
+          done
