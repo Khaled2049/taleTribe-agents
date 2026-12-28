@@ -148,6 +148,11 @@ async def _verify_internal_token(request: Request) -> None:
         )
 
 
+def _safe_validation_errors(errors: Any) -> list[dict[str, Any]]:
+    """Drop `input` and `ctx`: they echo the request, which can hold an API key."""
+    return [{key: item[key] for key in ("type", "loc", "msg")} for item in errors]
+
+
 class ErrorDetail(BaseModel):
     """Stable error payload returned to API clients."""
 
@@ -395,7 +400,7 @@ def create_app() -> FastAPI:
                 error=ErrorDetail(
                     code="VALIDATION_ERROR",
                     message="Invalid request",
-                    details=exc.errors(),
+                    details=_safe_validation_errors(exc.errors()),
                 ),
             ).model_dump(),
         )
@@ -474,7 +479,7 @@ def create_app() -> FastAPI:
                 detail={
                     "code": "VALIDATION_ERROR",
                     "message": "Invalid parameters",
-                    "details": exc.errors(),
+                    "details": _safe_validation_errors(exc.errors()),
                 },
             ) from exc
         except ValueError as exc:
