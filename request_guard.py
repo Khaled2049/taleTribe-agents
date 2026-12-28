@@ -112,7 +112,9 @@ class RequestGuardMiddleware:
             try:
                 await self._verify_internal(request)
             except HTTPException as exc:
-                detail = exc.detail if isinstance(exc.detail, dict) else {}
+                detail: dict[str, Any] = (
+                    exc.detail if isinstance(exc.detail, dict) else {}
+                )
                 response = _error(
                     exc.status_code,
                     detail.get("code", "HTTP_ERROR"),
