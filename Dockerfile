@@ -36,7 +36,7 @@ COPY assistant/ /app/assistant/
 # the single source of tool names for both mcp_server/tools.py and
 # assistant/help.py, so leaving it out drops the whole MCP mount at startup
 # (server.py catches the ImportError and degrades silently).
-COPY server.py config.py rate_limit.py capability_catalog.py /app/
+COPY server.py config.py rate_limit.py request_guard.py capability_catalog.py /app/
 
 # Disable local image generation in Docker (use external API instead)
 ENV ENABLE_LOCAL_IMAGE_GENERATION=false
