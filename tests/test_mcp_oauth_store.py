@@ -20,7 +20,7 @@ from mcp_server.oauth_store import (
 )
 from tests.mcp_fakes import FakeFirestoreClient
 
-CONSENT_URL = "https://thetaletribe.web.app/mcp-connect"
+CONSENT_URL = "https://thetaletribe.com/mcp-connect"
 
 
 def _store() -> tuple[OAuthStore, FakeFirestoreClient]:

@@ -1,6 +1,7 @@
 """Unified HTTP server for TheTaleTribe services (agents and optional image generation)."""
 
 import asyncio
+import functools
 import logging
 import os
 import sys
@@ -8,13 +9,14 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+import anyio.to_thread
 import structlog
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from google.auth.transport import requests as google_requests
+from fastapi.routing import APIRoute
 from google.oauth2 import id_token as google_id_token
 from pydantic import BaseModel, Field, ValidationError
 
@@ -42,6 +44,7 @@ from config import Settings
 # SDK, so it does not drag the mount in when ENABLE_MCP is false.
 from mcp_server import story_data
 from rate_limit import PerUserRateLimiter
+from request_guard import CachedCertsRequest, RequestGuardMiddleware
 
 logger = structlog.get_logger(__name__)
 
@@ -87,7 +90,12 @@ async def _verify_internal_token(request: Request) -> None:
     otherwise a missing audience rejects every call.
     In production: validates Bearer token signature, expiry, audience (AGENT_SERVICE_URL),
     and requires the token email claim to be on the configured caller allowlist.
+
+    RequestGuardMiddleware runs this before the body is read. The route
+    dependency stays as a backstop and skips the work already done.
     """
+    if getattr(getattr(request, "state", None), "internal_caller_verified", False):
+        return
     audience: Optional[str] = request.app.state.oidc_audience
     allowed_callers: frozenset = request.app.state.allowed_callers
     if not audience:
@@ -116,10 +124,14 @@ async def _verify_internal_token(request: Request) -> None:
     token = auth_header.split(" ", 1)[1]
 
     try:
-        claims = google_id_token.verify_oauth2_token(
-            token,
-            request.app.state.google_auth_request,  # cached — not created per call
-            audience=audience,
+        # Off the event loop: a certificate cache miss makes a blocking request.
+        claims = await anyio.to_thread.run_sync(
+            functools.partial(
+                google_id_token.verify_oauth2_token,
+                token,
+                request.app.state.google_auth_request,
+                audience=audience,
+            )
         )
         caller_email = claims.get("email")
         if caller_email not in allowed_callers:
@@ -134,6 +146,11 @@ async def _verify_internal_token(request: Request) -> None:
                 "details": None,
             },
         )
+
+
+def _safe_validation_errors(errors: Any) -> list[dict[str, Any]]:
+    """Drop `input` and `ctx`: they echo the request, which can hold an API key."""
+    return [{key: item[key] for key in ("type", "loc", "msg")} for item in errors]
 
 
 class ErrorDetail(BaseModel):
@@ -287,6 +304,9 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    # Added before CORS so CORS stays outermost and labels refusals too.
+    app.state.internal_routes = []
+    app.add_middleware(RequestGuardMiddleware, verify_internal=_verify_internal_token)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.parsed_cors_origins,
@@ -307,7 +327,7 @@ def create_app() -> FastAPI:
     # Cache auth helpers on app.state — one instance for the process lifetime.
     app.state.oidc_audience = settings.oidc_audience
     app.state.allowed_callers = settings.allowed_callers
-    app.state.google_auth_request = google_requests.Request()
+    app.state.google_auth_request = CachedCertsRequest()
     app.state.insecure_local_auth = settings.insecure_local_auth
     app.state.bind_host = settings.bind_host
 
@@ -380,7 +400,7 @@ def create_app() -> FastAPI:
                 error=ErrorDetail(
                     code="VALIDATION_ERROR",
                     message="Invalid request",
-                    details=exc.errors(),
+                    details=_safe_validation_errors(exc.errors()),
                 ),
             ).model_dump(),
         )
@@ -459,7 +479,7 @@ def create_app() -> FastAPI:
                 detail={
                     "code": "VALIDATION_ERROR",
                     "message": "Invalid parameters",
-                    "details": exc.errors(),
+                    "details": _safe_validation_errors(exc.errors()),
                 },
             ) from exc
         except ValueError as exc:
@@ -697,6 +717,14 @@ def create_app() -> FastAPI:
                 "mcp": ("available" if app.state.mcp_available else "unavailable"),
             },
         }
+
+    # Derived from the dependency, so a new internal route is guarded by default.
+    app.state.internal_routes = [
+        route
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        and any(d.call is _verify_internal_token for d in route.dependant.dependencies)
+    ]
 
     # MCP goes in LAST: the oauth consent-handoff router first (FastAPI routes
     # win over mounts), then the MCP Starlette app mounted at root so that

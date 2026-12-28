@@ -25,6 +25,7 @@ import json
 import logging
 import time
 from typing import Any, Awaitable, Callable, Optional
+from urllib.parse import quote
 
 import httpx
 
@@ -84,6 +85,16 @@ class Rejected(StoryDataError):
     def __init__(self, message: str):
         super().__init__(message)
         self.message = message
+
+
+def _seg(value: str) -> str:
+    """One URL path segment. Ids can come from a model or an MCP caller, and
+    httpx resolves "../", so an unquoted id could reach a different story than
+    the one whose ownership was checked."""
+    value = str(value)
+    if value in ("", ".", ".."):
+        raise NotFound(value)
+    return quote(value, safe="")
 
 
 class StoryDataClient:
@@ -204,20 +215,20 @@ class StoryDataClient:
         return await self._get("/v1/stories", uid)
 
     async def get_story(self, uid: str, story_id: str) -> dict:
-        return await self._get(f"/v1/stories/{story_id}", uid)
+        return await self._get(f"/v1/stories/{_seg(story_id)}", uid)
 
     async def get_voice_profile(self, uid: str, story_id: str) -> dict:
-        return await self._get(f"/v1/stories/{story_id}/voice-profile", uid)
+        return await self._get(f"/v1/stories/{_seg(story_id)}/voice-profile", uid)
 
     async def get_story_memory(self, uid: str, story_id: str) -> dict:
-        return await self._get(f"/v1/stories/{story_id}/memory", uid)
+        return await self._get(f"/v1/stories/{_seg(story_id)}/memory", uid)
 
     async def update_story_voice_note(
         self, uid: str, story_id: str, revision: int, operation: dict
     ) -> dict:
         return await self._request(
             "POST",
-            f"/v1/stories/{story_id}/voice-profile/agent-note",
+            f"/v1/stories/{_seg(story_id)}/voice-profile/agent-note",
             uid,
             revision=str(revision),
             json=operation,
@@ -230,24 +241,30 @@ class StoryDataClient:
         text, so building a table of contents would otherwise transfer the whole
         manuscript.
         """
-        return await self._get(f"/v1/stories/{story_id}/chapters", uid, content="false")
+        return await self._get(
+            f"/v1/stories/{_seg(story_id)}/chapters", uid, content="false"
+        )
 
     async def get_chapter(self, uid: str, story_id: str, chapter_id: str) -> dict:
-        return await self._get(f"/v1/stories/{story_id}/chapters/{chapter_id}", uid)
+        return await self._get(
+            f"/v1/stories/{_seg(story_id)}/chapters/{_seg(chapter_id)}", uid
+        )
 
     async def list_entities(self, uid: str, story_id: str, kind: str) -> list[dict]:
-        return await self._get(f"/v1/stories/{story_id}/{kind}", uid)
+        return await self._get(f"/v1/stories/{_seg(story_id)}/{_seg(kind)}", uid)
 
     async def get_entity(
         self, uid: str, story_id: str, kind: str, entity_id: str
     ) -> dict:
-        return await self._get(f"/v1/stories/{story_id}/{kind}/{entity_id}", uid)
+        return await self._get(
+            f"/v1/stories/{_seg(story_id)}/{_seg(kind)}/{_seg(entity_id)}", uid
+        )
 
     async def get_assistant_thread(
         self, uid: str, story_id: str, thread_id: str
     ) -> dict:
         return await self._get(
-            f"/v1/stories/{story_id}/assistant-threads/{thread_id}", uid
+            f"/v1/stories/{_seg(story_id)}/assistant-threads/{_seg(thread_id)}", uid
         )
 
     async def list_assistant_messages(
@@ -263,7 +280,7 @@ class StoryDataClient:
         if cursor > 0:
             params["cursor"] = str(cursor)
         return await self._get(
-            f"/v1/stories/{story_id}/assistant-threads/{thread_id}/messages",
+            f"/v1/stories/{_seg(story_id)}/assistant-threads/{_seg(thread_id)}/messages",
             uid,
             **params,
         )
@@ -282,7 +299,7 @@ class StoryDataClient:
         summarised; story-data refuses the summary if a truncation moved it."""
         return await self._request(
             "PUT",
-            f"/v1/stories/{story_id}/assistant-threads/{thread_id}/summary",
+            f"/v1/stories/{_seg(story_id)}/assistant-threads/{_seg(thread_id)}/summary",
             uid,
             json={
                 "summary": summary,
@@ -305,7 +322,7 @@ class StoryDataClient:
 
     async def create_chapter(self, uid: str, story_id: str, payload: dict) -> dict:
         return await self._request(
-            "POST", f"/v1/stories/{story_id}/chapters", uid, json=payload
+            "POST", f"/v1/stories/{_seg(story_id)}/chapters", uid, json=payload
         )
 
     async def update_chapter(
@@ -313,7 +330,7 @@ class StoryDataClient:
     ) -> dict:
         return await self._request(
             "PATCH",
-            f"/v1/stories/{story_id}/chapters/{chapter_id}",
+            f"/v1/stories/{_seg(story_id)}/chapters/{_seg(chapter_id)}",
             uid,
             json=payload,
             revision=revision,

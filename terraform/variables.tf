@@ -199,13 +199,13 @@ variable "mcp_max_writes_per_minute_per_user" {
 variable "mcp_consent_url" {
   description = "Frontend consent page the MCP OAuth /authorize flow redirects users to. Required when enable_mcp is true (config.py fails fast in production without it)."
   type        = string
-  default     = "https://thetaletribe.web.app/mcp-connect"
+  default     = "https://thetaletribe.com/mcp-connect"
 }
 
 variable "cors_origins" {
   description = "Browser origins allowed by the agents service. Needed by the MCP consent page (GET /oauth/txn, POST /oauth/complete). JSON-encoded into CORS_ORIGINS."
   type        = list(string)
-  default     = ["https://thetaletribe.web.app", "https://thetaletribe.com", "https://www.thetaletribe.com"]
+  default     = ["https://thetaletribe.com", "https://www.thetaletribe.com"]
 }
 
 variable "mcp_max_requests_per_minute_per_user" {

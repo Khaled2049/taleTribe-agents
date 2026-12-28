@@ -178,6 +178,12 @@ def _validate_redirect_uris(uris: list[Any]) -> None:
     """Allow https anywhere and http only on loopback (Claude Code/Desktop, Inspector)."""
     for uri in uris:
         parsed = urlparse(str(uri))
+        if "@" in parsed.netloc or not parsed.hostname:
+            # https://known.example@evil.example/ reads as the first host.
+            raise RegistrationError(
+                error="invalid_redirect_uri",
+                error_description="redirect_uri must not contain user information",
+            )
         if parsed.scheme == "https":
             continue
         if parsed.scheme == "http" and parsed.hostname in _LOOPBACK_HOSTS:
@@ -189,6 +195,13 @@ def _validate_redirect_uris(uris: list[Any]) -> None:
                 "or http on localhost/127.0.0.1"
             ),
         )
+
+
+def _display_host(uri: str) -> str:
+    """The host a browser would really open, never any user information."""
+    parsed = urlparse(uri)
+    host = parsed.hostname or ""
+    return f"{host}:{parsed.port}" if parsed.port else host
 
 
 class FirestoreOAuthProvider:
@@ -281,7 +294,7 @@ class FirestoreOAuthProvider:
             raise TxnNotFoundError(txn_id)
         return {
             "client_name": txn.get("clientName") or "Unknown application",
-            "redirect_host": urlparse(txn["redirectUri"]).netloc,
+            "redirect_host": _display_host(txn["redirectUri"]),
             "scopes": txn.get("scopes") or [],
         }
 
