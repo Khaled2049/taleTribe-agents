@@ -576,3 +576,40 @@ def test_consent_refused_for_a_user_not_on_the_allowlist(client):
     assert resp.status_code == 403
     # The app wraps HTTPException detail in its standard error envelope.
     assert "request access" in resp.json()["error"]["message"].lower()
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "https://claude.ai@evil.example/callback",
+        "https://claude.ai:443@evil.example/callback",
+        "http://localhost@evil.example/callback",
+    ],
+)
+def test_register_rejects_user_information_in_redirect(client, uri):
+    resp = client.post(
+        "/register",
+        json={
+            "client_name": "Claude",
+            "redirect_uris": [uri],
+            "token_endpoint_auth_method": "none",
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+        },
+    )
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["error"] == "invalid_redirect_uri"
+
+
+@pytest.mark.parametrize(
+    "uri,shown",
+    [
+        ("https://claude.ai@evil.example/callback", "evil.example"),
+        ("https://claude.ai/api/callback", "claude.ai"),
+        ("http://localhost:6274/callback", "localhost:6274"),
+    ],
+)
+def test_consent_page_shows_the_real_host(uri, shown):
+    from mcp_server.oauth_provider import _display_host
+
+    assert _display_host(uri) == shown
