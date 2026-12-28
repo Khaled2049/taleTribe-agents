@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import anyio
-import httpx
 import pytest
 
 os.environ.setdefault("CREDIT_PROXY_URL", "http://localhost:8080")
